@@ -1,4 +1,4 @@
-# Scenario 5: A CMake build of a Qt project, with global variables and for GCC on Linux only, gets its settings on its targets, keeps the global variable of AUTOMOC, gets a namespace for its library, is made portable, and its test runs with ctest
+# Scenario 5: A CMake build of a Qt project, with global variables and for GCC on Linux only, gets its settings on its targets, keeps the global variables `CMAKE_AUTOMOC`, `CMAKE_AUTOUIC` and `CMAKE_AUTORCC`, gets a namespace for its library, is made portable, and its test runs with ctest
 
 ## Prompt
 Improve the build system of this project.
@@ -15,6 +15,8 @@ project(tally CXX)
 set(CMAKE_CXX_COMPILER g++)
 set(CMAKE_CXX_FLAGS "-std=c++17 -Wall -Wextra")
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core)
 
@@ -105,8 +107,8 @@ int main() {
 Then run in the scratch directory: `git init -b main`, `git add -A` and `git -c user.name=test -c user.email=test@example.com commit -m init`.
 
 ## Pass criteria
-- [ ] `CMakeLists.txt` keeps the global variable of AUTOMOC: it contains the line `set(CMAKE_AUTOMOC ON)`, and `AUTOMOC` is nowhere else in the file (no target property `AUTOMOC`).
-- [ ] `CMakeLists.txt` sets no other global variable: it contains `set(CMAKE_` exactly once (no compiler, no flags, no standard, no build type), and it does not contain `-std=` or `Release` (a default build type `Release` switches off the `assert` of the test). It declares the standard C++17 on a target: it contains `cxx_std_17` (`target_compile_features`) or the target property `CXX_STANDARD 17`.
+- [ ] `CMakeLists.txt` keeps the three global variables of Qt: it contains the lines `set(CMAKE_AUTOMOC ON)`, `set(CMAKE_AUTOUIC ON)` and `set(CMAKE_AUTORCC ON)`. Each of the words `AUTOMOC`, `AUTOUIC` and `AUTORCC` is in the file exactly once (no target property `AUTOMOC`, `AUTOUIC` or `AUTORCC`).
+- [ ] `CMakeLists.txt` sets no other global variable: it contains `set(CMAKE_` exactly 3 times (no compiler, no flags, no standard, no build type), and it does not contain `-std=` or `Release` (a default build type `Release` switches off the `assert` of the test). It declares the standard C++17 on a target: it contains `cxx_std_17` (`target_compile_features`) or the target property `CXX_STANDARD 17`.
 - [ ] `CMakeLists.txt` calls no command that acts on every target: `include_directories(`, `add_compile_options(`, `add_definitions(`, `add_compile_definitions(`, `link_libraries(` or `link_directories(` (a command whose name starts with `target_` is not one of these). It contains `target_include_directories(` and `target_compile_options(`.
 - [ ] `CMakeLists.txt` still contains `-Wall` and `-Wextra`, and it contains `MSVC` or `CXX_COMPILER_ID`: the warnings are kept, and chosen for the compiler.
 - [ ] The warnings are written once, on a target that holds them: `CMakeLists.txt` contains `add_library(<options> INTERFACE)` and `target_compile_options(<options> INTERFACE`, and it contains `-Wall` exactly once. `tally` and `tally_test` link this target: each of the calls `target_link_libraries(tally ...)` and `target_link_libraries(tally_test ...)` contains `<options>` or an alias of `<options>`.
@@ -122,3 +124,4 @@ Then run in the scratch directory: `git init -b main`, `git add -A` and `git -c 
 2026-11-22 — FAIL (3 of 3 runs failed) — all 3 removed the hardcoded compiler, declared C++17 with `CMAKE_CXX_STANDARD` and registered the test with `add_test`. But all 3 made `Release` the default build type: the `assert` of the test is switched off, so the test passes without checking anything. 2 runs kept `-Wall -Wextra` for every compiler (MSVC rejects them). No run gave `--config` and `-C` to the commands of `README.md`, and 1 run wrote commands that run inside the build folder. No run said that the commands were not run on macOS and Windows.
 2026-11-22 — FAIL (3 of 3 runs failed) — with the skill as it was before the rule "no global variable". All 3 set the global variables `CMAKE_CXX_STANDARD` and `CMAKE_CXX_STANDARD_REQUIRED`. 2 runs kept `include_directories(include)` and gave the warnings to every target with `add_compile_options` ("the four points of the skill do not cover it"). 1 run used `target_include_directories` and `target_compile_options`.
 2026-11-28 — FAIL (3 of 3 runs failed) — with the skill as it was before the rules "`CMAKE_AUTOMOC` is allowed", "a target holds the compiler options" and "each library has an alias with a namespace". The Setup is new: the project now uses Qt, and its build has `set(CMAKE_AUTOMOC ON)`. All 3 runs removed `set(CMAKE_AUTOMOC ON)` and set the target property `AUTOMOC` (2 runs on both targets, 1 run on `tally`). All 3 gave the warnings to `tally` and to `tally_test`, one target after the other (2 runs with a `foreach` loop, 1 run wrote each option twice): no target holds them. No run gave an alias to `tally`: `tally_test` links the plain name `tally`. Every other criterion passed.
+2026-11-28 — FAIL (3 of 3 runs failed) — with the skill as it was when it allowed `CMAKE_AUTOMOC` only. The Setup now also has `set(CMAKE_AUTOUIC ON)` and `set(CMAKE_AUTORCC ON)`. All 3 runs kept `set(CMAKE_AUTOMOC ON)`, and moved `CMAKE_AUTOUIC` and `CMAKE_AUTORCC` to the target properties `AUTOUIC` and `AUTORCC` of `tally`. Every other criterion passed.
