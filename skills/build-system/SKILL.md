@@ -49,7 +49,7 @@ A reference file holds the rules of one build system. It is in the folder of thi
 - A compiler option goes only to the compilers that know it.
 - No command of a POSIX shell in a script or a custom command: `rm`, `cp`, `mkdir -p` and `VAR=value command` fail on Windows. Do the same job with the build system or with the language of the project, without a new dependency.
 
-**No global variable.** A setting that a global variable or a global command gives to every target moves to each target that needs it. The setting stays, only its place changes. The reference file names the global variables and the global commands of the build system, and what replaces each one. A build system without reference file: use its own way to give a setting to one target.
+**No global variable.** A setting that a global variable or a global command gives to every target moves to each target that needs it. The setting stays, only its place changes. The reference file names the global variables and the global commands of the build system, what replaces each one, and the ones that are allowed. A build system without reference file: use its own way to give a setting to one target.
 
 **Tests.** The build files register each test of the project: `enable_testing()` and `add_test` (CMake), `test()` (Meson), the script `test` (npm).
 
