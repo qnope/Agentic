@@ -22,6 +22,7 @@ Never write `set(CMAKE_<NAME> ...)`, and never call a command that acts on every
 - `PUBLIC`: the targets that link this target get the setting too (the include folder and the version of the language of a library). `PRIVATE`: this target only.
 - A target that links a library gets the `PUBLIC` settings of the library: do not write them again.
 - A `CMAKE_` variable that no target property replaces (`CMAKE_MODULE_PATH`) stays. Name it in the report.
+- The version of the language is always declared on a target, in a new `CMakeLists.txt` too. When the project names no version: C++17 (`cxx_std_17`), or C11 (`c_std_11`). Name this choice in the report.
 
 ## Compiler options: a target holds them
 Compiler options that more than one target needs are written once, on an `INTERFACE` library. Each target that needs them links this library:
