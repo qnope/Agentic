@@ -7,7 +7,7 @@ Rules of the skill `build-system` for a project built with CMake.
 - `Debug` keeps the `assert` of the tests: never make `Release` the default build type.
 
 ## No global variable: always a target
-Never write `set(CMAKE_<NAME> ...)`, and never call a command that acts on every target. Give each setting to the target that needs it. One exception: `set(CMAKE_AUTOMOC ON)` is allowed, and it stays as it is. Never move it to the property `AUTOMOC` of the targets.
+Never write `set(CMAKE_<NAME> ...)`, and never call a command that acts on every target. Give each setting to the target that needs it. One exception: `set(CMAKE_AUTOMOC ON)`, `set(CMAKE_AUTOUIC ON)` and `set(CMAKE_AUTORCC ON)` are allowed. They stay as they are: never move them to a target property.
 
 | Never | Always |
 |---|---|
