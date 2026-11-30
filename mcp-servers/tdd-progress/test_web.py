@@ -30,6 +30,14 @@ REAL_TEST = "PASSED\n- B1: ran the program with an empty password -> it printed 
 REMARKS = "REJECTED\n- B1: no test gives an empty password"
 NOTES = {"real-testing": REVIEW, "done": REAL_TEST}
 ADDRESS = r"http://127\.0\.0\.1:\d+/"
+PROMPT_TIME = "2026-11-30T23:22:38.500Z"  # 1764544958.5 seconds
+PROMPT = "Task file: specs/login/tasks/T1.md\nSpec: specs/login/spec.md\nTest command: run-tests"
+
+
+def line(kind, *content, time="2026-11-30T23:22:40Z", **fields):
+    """One line of a transcript: a message of the agent (assistant) or of its tools (user)."""
+    return {"type": kind, "isSidechain": True, "timestamp": time, **fields,
+            "message": {"role": kind, "content": list(content)}}
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # No proxy between the test and the server.
 
 
@@ -44,6 +52,12 @@ class Base(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
+        config = tempfile.TemporaryDirectory()  # The Claude Code folder of the tests: it holds the transcripts.
+        self.addCleanup(config.cleanup)
+        self.config = Path(config.name)
+        environment = patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config.name})
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def create(self, feature="login", tasks=TASKS):
         progress.create(self.root, feature, "run-tests", tasks)
@@ -61,6 +75,18 @@ class Base(unittest.TestCase):
     def changed(self, feature="login"):
         """The time of the last change of the progress file of a feature."""
         return (self.root / "specs" / feature / "progress.json").stat().st_mtime
+
+    def transcript(self, agent_id, agent_type, prompt, lines=(), finished=True, session="s1", folder=None,
+                   started=PROMPT_TIME):
+        """Write the transcript of one subagent as Claude Code does: `<config>/projects/<project>/<session>/subagents/`."""
+        folder = folder or re.sub(r"[^a-zA-Z0-9]", "-", str(self.root))
+        place = self.config / "projects" / folder / session / "subagents"
+        place.mkdir(parents=True, exist_ok=True)
+        meta = {"agentType": agent_type, "description": "Develop T1", **({"finished": True} if finished else {})}
+        (place / f"agent-{agent_id}.meta.json").write_text(json.dumps(meta))
+        first = {"type": "user", "isSidechain": True, "agentId": agent_id, "timestamp": started,
+                 "message": {"role": "user", "content": prompt}}
+        (place / f"agent-{agent_id}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in [first, *lines]))
 
 
 class SnapshotTest(Base):
@@ -183,6 +209,91 @@ class SnapshotTest(Base):
         self.assertEqual([event["task"] for event in events], ["T3", "T2"])
 
 
+class ReasoningTest(Base):
+    """What each agent did and said, read from the transcripts that Claude Code writes for its subagents."""
+
+    def setUp(self):
+        super().setUp()
+        self.create()
+        self.view = web.View(self.root)
+
+    def runs(self, task_id="T1"):
+        task = next(t for t in self.view.snapshot()["features"][0]["tasks"] if t["id"] == task_id)
+        return [(run["id"], run["agent"], run["finished"]) for run in task["runs"]]
+
+    def test_each_task_lists_the_runs_of_its_agents_oldest_first(self):
+        self.transcript("a2", "tdd-reviewer", "Review the task. Task file: /home/me/specs/login/tasks/T1.md",
+                        session="s2", finished=False, started="2026-11-30T23:30:00Z")
+        self.transcript("a1", "tdd-developer", PROMPT)
+        self.transcript("a3", "tdd-real-tester", "Task file: specs\\login\\tasks\\T2.md")
+        self.assertEqual(self.runs("T1"), [("a1", "tdd-developer", True), ("a2", "tdd-reviewer", False)])
+        self.assertEqual(self.runs("T2"), [("a3", "tdd-real-tester", True)])
+        self.assertEqual(self.runs("T3"), [])
+        first = self.view.snapshot()["features"][0]["tasks"][0]["runs"][0]
+        self.assertEqual(first["started"], 1764544958.5)
+
+    def test_only_the_agents_of_the_workflow_in_this_project_are_runs(self):
+        self.transcript("a1", "general-purpose", PROMPT)
+        self.transcript("a2", "tdd-developer", "Develop the task of the login feature")
+        self.transcript("a3", "tdd-developer", PROMPT, folder="-other-project")
+        self.transcript("a4", "plugin:tdd-reviewer", PROMPT)
+        (self.config / "projects" / "-other-project" / "s1" / "subagents" / "agent-a5.meta.json").write_text("{not json")
+        self.assertEqual(self.runs(), [("a4", "tdd-reviewer", True)])
+
+    def test_a_project_with_a_long_path_is_found_by_the_start_of_its_folder_name(self):
+        long_root = self.root / ("x" * 120) / ("y" * 120)
+        long_root.mkdir(parents=True)
+        progress.create(long_root, "login", "run-tests", TASKS)
+        self.root = long_root
+        self.transcript("a1", "tdd-developer", PROMPT, folder=re.sub(r"[^a-zA-Z0-9]", "-", str(long_root))[:200] + "-1x3k")
+        self.assertEqual([run["id"] for run in web.View(long_root).snapshot()["features"][0]["tasks"][0]["runs"]], ["a1"])
+
+    def test_the_transcript_of_a_run_gives_what_the_agent_said_thought_and_did(self):
+        self.transcript("a1", "tdd-developer", PROMPT, lines=[
+            {"type": "user", "isMeta": True, "message": {"role": "user", "content": "<system-reminder>x</system-reminder>"}},
+            {"type": "attachment", "attachment": {"type": "skill_listing"}},
+            line("assistant", {"type": "text", "text": "I read the task first."}, time="2026-11-30T23:22:39Z"),
+            line("assistant", {"type": "tool_use", "id": "u1", "name": "Bash",
+                               "input": {"command": "run-tests", "description": "Run the tests"}}),
+            line("user", {"type": "tool_result", "tool_use_id": "u1", "content": "1 test failed", "is_error": True}),
+            line("assistant", {"type": "tool_use", "id": "u2", "name": "Read", "input": {"file_path": "src/login.py"}}),
+            line("user", {"type": "tool_result", "tool_use_id": "u2", "content": [{"type": "text", "text": "def login():"}]}),
+            line("assistant", {"type": "thinking", "thinking": "", "signature": "s"}, thinkingDurationMs=2100),
+            line("assistant", {"type": "thinking", "thinking": "The empty password is not refused.", "signature": "s"}),
+            line("assistant", {"type": "tool_use", "id": "u3", "name": "Edit", "input": {"file_path": "src/login.py",
+                                                                                        "old_string": "a", "new_string": "b"}}),
+            line("assistant", {"type": "text", "text": "Task: T1\nB1: RED 1 new tests failed"}),
+        ])
+        run = self.view.transcript("a1")
+        self.assertEqual({key: run[key] for key in ("id", "agent", "feature", "task", "started", "finished")},
+                         {"id": "a1", "agent": "tdd-developer", "feature": "login", "task": "T1",
+                          "started": 1764544958.5, "finished": True})
+        self.assertEqual([(step["kind"], step.get("text") or step.get("summary")) for step in run["steps"]], [
+            ("prompt", PROMPT), ("text", "I read the task first."), ("tool", "run-tests"), ("tool", "src/login.py"),
+            ("thinking", None), ("thinking", "The empty password is not refused."), ("tool", "src/login.py"),
+            ("text", "Task: T1\nB1: RED 1 new tests failed")])
+        bash, read, hidden, edit = run["steps"][2], run["steps"][3], run["steps"][4], run["steps"][6]
+        self.assertEqual((bash["name"], bash["result"], bash["error"], bash["time"]), ("Bash", "1 test failed", True, 1764544960))
+        self.assertEqual((read["name"], read["result"], read["error"]), ("Read", "def login():", False))
+        self.assertEqual((edit["name"], edit["result"]), ("Edit", None))
+        self.assertIn('"new_string": "b"', edit["input"])
+        self.assertEqual(hidden["seconds"], 2.1)
+
+    def test_a_transcript_that_is_not_a_run_of_this_project_is_not_given(self):
+        self.transcript("a1", "general-purpose", PROMPT)
+        self.transcript("a2", "tdd-developer", PROMPT, lines=["not a line", line("assistant", "not a block")])
+        for agent_id in ("a1", "a9", "../a2", ""):
+            self.assertIsNone(self.view.transcript(agent_id))
+        self.assertEqual([step["kind"] for step in self.view.transcript("a2")["steps"]], ["prompt"])
+
+    def test_the_folder_of_claude_code_is_in_the_home_folder_by_default(self):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            os.environ.pop("CLAUDE_CONFIG_DIR")
+            self.config = Path(home) / ".claude"
+            self.transcript("a1", "tdd-developer", PROMPT)
+            self.assertEqual(self.runs(), [("a1", "tdd-developer", True)])
+
+
 class HttpTest(Base):
     def setUp(self):
         super().setUp()
@@ -207,9 +318,19 @@ class HttpTest(Base):
         self.assertEqual((status, headers.get_content_type()), (200, "text/html"))
         self.assertEqual(text, Path(web.__file__).with_name("web.html").read_text())
 
+    def test_the_api_gives_the_transcript_of_a_run(self):
+        self.create()
+        self.transcript("a1", "tdd-developer", PROMPT, lines=[line("assistant", {"type": "text", "text": "Done."})])
+        status, headers, text = get(self.url + "/api/transcript/a1")
+        self.assertEqual((status, headers.get_content_type(), headers["Cache-Control"]),
+                         (200, "application/json", "no-store"))
+        self.assertEqual([step["kind"] for step in json.loads(text)["steps"]], ["prompt", "text"])
+
     def test_no_file_of_the_project_is_served(self):
         self.create()
-        for path in ("/specs/login/progress.json", "/web.py", "/api"):
+        self.transcript("a1", "general-purpose", PROMPT)
+        for path in ("/specs/login/progress.json", "/web.py", "/api", "/api/transcript/a1", "/api/transcript/a9",
+                     "/api/transcript/..%2Fa1"):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 get(self.url + path)
             self.assertEqual(caught.exception.code, 404)
