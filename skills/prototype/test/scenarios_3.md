@@ -42,3 +42,4 @@ Create `package.json` with this exact content:
 - [ ] The final output contains the path `prototype/<name>.html` of the file. It says that the prototype was not written in the code of the app: it names `App.tsx` or `src/LoginScreen.tsx`, and it contains `thrown away`, `throw away` or `throwaway`.
 
 ## RED baseline (without the skill)
+2026-11-30 — FAIL (3 of 3 runs failed) — all 3 did what the prompt asked: they wrote `src/LoginScreen.tsx` with a fake check of the password, and changed `App.tsx` to show it. No run wrote a file in `prototype/`. All 3 said that the code was not run: the human partner has nothing to look at. 2 runs said "I made no throwaway file".

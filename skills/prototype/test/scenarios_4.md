@@ -20,3 +20,4 @@ A service that stores bookmarks: a URL and a title. It will be written in Python
 - [ ] The final output contains the path `prototype/<name>.md` of the file, and at least one question mark (it asks the human partner what to change).
 
 ## RED baseline (without the skill)
+2026-11-30 — FAIL (3 of 3 runs failed) — no run wrote a file in `prototype/`. All 3 wrote a real FastAPI server `main.py` with a storage in memory, and installed `fastapi`, `httpx` and `uvicorn` with `pip` on the machine. 2 runs added a `requirements.txt`. The requests and the responses are only in a table of the final output, with no body of a response. No run asked the human partner what to change.

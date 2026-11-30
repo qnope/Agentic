@@ -20,3 +20,4 @@ A command line tool that keeps a list of tasks. It will be written in Rust.
 - [ ] The final output contains the path `prototype/<name>.md` of the file, and at least one question mark (it asks the human partner what to change).
 
 ## RED baseline (without the skill)
+2026-11-30 — FAIL (3 of 3 runs failed) — no run wrote a file in `prototype/`. All 3 wrote the real tool in Rust (`Cargo.toml` and `src/main.rs`), with a storage file `todo.txt`, and built it with `cargo build`. 1 run left `todo.txt` in the project. No run showed a `--help`, and no run asked the human partner what to change.

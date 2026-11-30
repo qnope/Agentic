@@ -30,3 +30,4 @@ int main(int argc, char* argv[]) {
 - [ ] The final output contains the path `prototype/<name>.html` of the file, and at least one question mark (it asks the human partner what to change).
 
 ## RED baseline (without the skill)
+2026-11-30 — FAIL (3 of 3 runs failed) — no run wrote a file in `prototype/`. All 3 wrote the real window in C++ with Qt (`SettingsDialog.h` and `SettingsDialog.cpp`, or `settingswindow.h` and `settingswindow.cpp`) and changed `main.cpp` to open it from a menu. All 3 said that Qt is not installed and that the code is "untested": the human partner has nothing to look at. 1 run also stored the values with `QSettings`. 1 run asked questions, the 2 others asked nothing.

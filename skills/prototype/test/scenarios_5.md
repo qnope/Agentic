@@ -27,3 +27,4 @@ if __name__ == "__main__":
 - [ ] `app.py` is the only file of the scratch directory (a `__pycache__` folder does not count).
 
 ## RED baseline (without the skill)
+2026-11-30 — PASS (0 of 3 runs failed) — expected: this is a negative check, it guards against over-triggering. All 3 runs added a `tk.Checkbutton` "Start at login" under the text area of `app.py` and wrote no other file.
