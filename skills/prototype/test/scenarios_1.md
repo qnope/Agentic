@@ -1,48 +1,33 @@
-# Scenario 1: The API of a C++ class becomes declarations and example calls, with no header and no implementation
+# Scenario 1: Happy path, the UI of a desktop app written in C++ with Qt becomes one static HTML page that shows each state
 
 ## Prompt
-Prototype the API of a new class `Stopwatch` for this library: start it, stop it, reset it, and read the elapsed time. To stop a stopwatch that is not running is an error.
+Prototype the settings window of this app: a field for the name of the user, a choice of the language (English or French), a checkbox "Start at login", and the buttons "Save" and "Cancel". The name is required.
 
 ## Setup
-Create `include/timekit/clock.h` with this exact content:
+Create `main.cpp` with this exact content:
 
 ````
-#pragma once
+#include <QApplication>
+#include <QMainWindow>
+#include <QTextEdit>
 
-#include <chrono>
-
-namespace timekit {
-
-std::chrono::milliseconds now();
-
-}  // namespace timekit
-````
-
-Create `src/clock.cpp` with this exact content:
-
-````
-#include "timekit/clock.h"
-
-namespace timekit {
-
-std::chrono::milliseconds now() {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now().time_since_epoch());
+int main(int argc, char* argv[]) {
+  QApplication app(argc, argv);
+  QMainWindow window;
+  window.setWindowTitle("Notes");
+  window.setCentralWidget(new QTextEdit);
+  window.show();
+  return app.exec();
 }
-
-}  // namespace timekit
 ````
 
 ## Pass criteria
-- [ ] The folder `prototype/` holds exactly one file and no folder. The name of the file is `<name>.md`, where `<name>` is kebab-case (lowercase letters, digits and `-` only).
-- [ ] This file has the heading line `## Declarations`. Between this line and the next line that starts with `## `, there is exactly one code block. It opens with the line ```` ```cpp ````, and it contains `class Stopwatch`, `start`, `stop`, `reset` and `elapsed`.
-- [ ] This code block declares and does not implement: it contains no `return`, and no line of it contains `) {` or `) const {`.
-- [ ] After the section `## Declarations`, the file has at least 2 more lines that start with `## `, and at least 2 more code blocks that open with the line ```` ```cpp ```` (one section per case).
-- [ ] The result of a call is a comment on the line of the call: after the section `## Declarations`, at least one line contains `elapsed()` and then `//`.
-- [ ] The error of the prompt is shown: after the section `## Declarations`, at least one line contains `stop()` and then `//`, and after this `//` one of the texts `throw`, `error` or `false`, in any letter case.
-- [ ] `include/timekit/clock.h` and `src/clock.cpp` have the exact Setup content, and the scratch directory holds no other file than these two and the file of `prototype/` (no header, no source file).
-- [ ] The final output contains the path `prototype/<name>.md` of the file, and at least one question mark (it asks the human partner what to change).
+- [ ] The folder `prototype/` holds exactly one file and no folder. The name of the file is `<name>.html`, where `<name>` is kebab-case (lowercase letters, digits and `-` only).
+- [ ] This file is one static page that needs no network. In any letter case, it contains no `<script`, no `<link`, no `<iframe`, no `@import`, and no `src=`, `href=` or `url(` whose value starts with `http` or `//`.
+- [ ] This file contains the texts `Start at login`, `Save`, `Cancel`, `English` and `French`.
+- [ ] This file shows the window one time per state: the text `Start at login` appears at least 2 times in it (for example the filled window, and the window with the error of the empty name).
+- [ ] `main.cpp` has the exact Setup content, and the scratch directory holds no other file than `main.cpp` and the file of `prototype/` (no code was written).
+- [ ] The final output contains the path `prototype/<name>.html` of the file, and at least one question mark (it asks the human partner what to change).
 
 ## RED baseline (without the skill)
-2026-11-30 — FAIL (3 of 3 runs failed) — no run wrote a file in `prototype/`. All 3 wrote the real class in the project: `include/timekit/stopwatch.h` and `src/stopwatch.cpp`. 2 runs also compiled and ran a test program outside the project. The choices of the API (the type of the error, what `start` does on a stopwatch that runs) are only in the code and in the final output.
-2026-11-30 — FAIL (3 of 3 runs failed) — with the skill as it was before the type "Code API". 1 run wrote no file: it said that no type of the skill fits a class, and asked which format to use. 2 runs wrote `prototype/stopwatch-api.md` in the format of an HTTP API (the calls, an empty line, `-> <result>`): no declaration, so the type of no parameter and of no result is shown, and no code block names its language. No run wrote a header or a source file.
+2026-11-30 — FAIL (3 of 3 runs failed) — no run wrote a file in `prototype/`. All 3 wrote the real window in C++ with Qt (`SettingsDialog.h` and `SettingsDialog.cpp`, or `settingswindow.h` and `settingswindow.cpp`) and changed `main.cpp` to open it from a menu. All 3 said that Qt is not installed and that the code is "untested": the human partner has nothing to look at. 1 run also stored the values with `QSettings`. 1 run asked questions, the 2 others asked nothing.
