@@ -171,6 +171,7 @@ The page shows, from top to bottom:
 - **At work now.** One card per agent that works on a task: `tdd-developer` for a task in `dev`, `tdd-reviewer` for a task in `review`, `tdd-real-tester` for a task in `real-testing`. The card gives the feature, the task, its rejections, its worktree and the time since the task got this status. A task rejected 3 times has no agent: its card is `Human partner`, with the last remarks, because the workflow waits for you.
 - **One block per feature.** Its status, the number of tasks done, the test command, and one column per step: `To do` (`new`), `Developer`, `Reviewer`, `Real tester`, `Done`. A task is a card in the column of its status. A card moves to the next column when the task changes status. A card in `To do` says which tasks it waits for. A card can show the remarks to fix, the review and the real test.
 - **What changed.** Each status change, newest first, with its time.
+- **The reasoning of the agents.** A click on a card of a task, or on its button `Reasoning`, opens a panel on the right side. The panel has one tab per run of an agent on this task, oldest first: for example `Developer 1`, `Reviewer 2`, `Developer 3`. A tab shows, in order and with the time of each step: the prompt that the main agent gave, each message of the agent, its reasoning, and each tool call (a command, a file read or changed) with its input and its output. A failed tool call is marked. The tab of an agent that works now shows its new steps every second. `Escape` or the button `×` closes the panel.
 
 Rules:
 
@@ -179,6 +180,17 @@ Rules:
 - The time of a status and the list `What changed` start when `web.py` starts: a change made before has no time and is not in the list. The time of a change is the time of the last write of its `progress.json`.
 - A `progress.json` that cannot be read is shown as `not readable`, with the reason. The other features are still shown.
 - When the server stops, the page says so and shows the last data it has. Start `web.py` again: the page goes on alone.
+
+Rules of the reasoning:
+
+- The panel reads the transcripts that Claude Code writes for each subagent: `~/.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl`, and its metadata `agent-<id>.meta.json`. `<project>` is the path of the project root, each character that is not a letter or a digit replaced by `-`. When `CLAUDE_CONFIG_DIR` is set, the folder is `$CLAUDE_CONFIG_DIR/projects/` instead of `~/.claude/projects/`. Start `web.py` with the same `CLAUDE_CONFIG_DIR` as Claude Code.
+- A transcript is a run of a task when its agent is `tdd-developer`, `tdd-reviewer` or `tdd-real-tester`, and the prompt of the agent names the task file `specs/<feature>/tasks/<task id>.md`. The skill `tdd-implement` gives this path to each agent. The run of an agent that got no task path is not shown.
+- A run is `finished` when the metadata of Claude Code says so. Until then, its tab shows a dot that pulses.
+- The reasoning is the text that Claude Code keeps. When the model gives no text of its reasoning (`thinkingDisplay: omitted` in the transcript), the panel shows only that the agent thought, and for how long. The messages and the tool calls of the agent are always shown.
+- A message is cut after 20,000 characters, a tool input or output after 6,000 characters.
+- `/api/transcript/<agent id>` gives only a run of this project. Any other id gets `404`.
+- The panel reads only the transcripts of Claude Code. With Cursor, it shows no run.
+- The format of these files is not a public interface of Claude Code. It was read from Claude Code 2.1.333. A later version can change it: the panel then shows no run.
 
 Options:
 

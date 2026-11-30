@@ -295,12 +295,149 @@ h2 {
 .events .move { color: var(--ink-2); font: 11px var(--mono); white-space: nowrap; }
 .events .none { color: var(--ink-2); }
 
+/* The reasoning of the agents of a task: a panel on the right side. The page goes on behind it. */
+.card, .agent { cursor: pointer; }
+.card:hover { border-color: color-mix(in srgb, var(--agent) 60%, var(--ink-2)); }
+.agent:hover { border-color: color-mix(in srgb, var(--agent) 70%, var(--line)); }
+.card.picked, .agent.picked { outline: 2px solid var(--agent); outline-offset: 2px; }
+.open-runs {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--agent) 45%, var(--line));
+  background: var(--surface);
+  color: var(--ink);
+  font: 12px/1.5 var(--sans);
+  cursor: pointer;
+}
+.open-runs .icon { font-size: 12px; color: var(--agent); }
+.open-runs:hover { background: color-mix(in srgb, var(--agent) 10%, var(--surface)); }
+.open-runs:focus-visible, .drawer button:focus-visible, .drawer summary:focus-visible { outline: 2px solid var(--dev); outline-offset: 2px; }
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: -18px 0 48px -24px rgba(0, 0, 0, .35);
+}
+.drawer-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-top { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.drawer-top .agent-task { flex: 1; font-size: 17px; }
+.drawer-sub { color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+  cursor: pointer;
+}
+.close:hover { background: var(--well); }
+.runs { display: flex; gap: 4px; overflow-x: auto; margin: 0 -4px; padding: 0 4px; scrollbar-width: thin; }
+.run-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 8px 10px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 13px/1.2 var(--sans);
+  cursor: pointer;
+}
+.run-tab:hover { color: var(--ink); }
+.run-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--agent); }
+.run-tab time { font: 11px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.run-tab .pulse { margin-top: 0; }
+.drawer-body { flex: 1; overflow-y: auto; padding: 16px max(16px, env(safe-area-inset-right, 0px)) max(32px, env(safe-area-inset-bottom, 0px)) 20px; }
+.run-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; color: var(--ink-2); font-size: 13px; }
+.run-info strong { color: var(--ink); font-weight: 600; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.step { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 12px; padding: 6px 0; position: relative; }
+.step::before { content: ""; position: absolute; left: 75px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.step > time { color: var(--ink-2); font: 11px/22px var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+.step > div { min-width: 0; padding-left: 14px; position: relative; }
+.step > div::before {
+  content: "";
+  position: absolute;
+  left: -3.5px;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1.5px solid var(--ink-2);
+}
+.step.text > div::before { background: var(--agent); border-color: var(--agent); }
+.step.tool.failed > div::before { border-color: var(--critical); }
+.say { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; color: var(--ink); }
+.think { color: var(--ink-2); }
+.think .label, .prompt summary, .tool summary { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.think .label { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.think .say { color: var(--ink-2); border-left: 2px solid var(--line); padding-left: 10px; }
+.think.hidden { font-size: 13px; line-height: 22px; }
+.drawer details > summary { list-style: none; cursor: pointer; border-radius: 6px; line-height: 22px; }
+.drawer details > summary::-webkit-details-marker { display: none; }
+.drawer details > summary .icon.chevron { font-size: 12px; color: var(--ink-2); transition: transform .15s; flex: none; }
+.drawer details[open] > summary .icon.chevron { transform: rotate(90deg); }
+.prompt summary { color: var(--ink-2); font-size: 13px; }
+.prompt summary .label { flex: none; font-weight: 600; }
+.prompt summary .first { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.tool-name {
+  flex: none;
+  font: 600 11px/1 var(--mono);
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--agent) 14%, var(--well));
+  color: var(--ink);
+}
+.tool .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px var(--mono); color: var(--ink); }
+.tool .state { margin-left: auto; flex: none; font-size: 14px; color: var(--ink-2); display: inline-flex; }
+.tool.failed .state { color: var(--critical); }
+.tool .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--agent); animation: turn 1s linear infinite; }
+.drawer pre {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--ink);
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 420px;
+  overflow: auto;
+}
+.drawer pre.failed { box-shadow: inset 3px 0 0 var(--critical); }
+.drawer .part { display: block; margin-top: 10px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.drawer .empty { margin-top: 4px; }
+
 @keyframes turn { to { transform: rotate(360deg); } }
 @keyframes ripple { from { transform: scale(1); opacity: .55; } to { transform: scale(3.2); opacity: 0; } }
 @keyframes beat { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 55%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
 @media (prefers-reduced-motion: reduce) {
-  .avatar.busy::after, .pulse::after, .live.on .dot { animation: none; }
-  .feature-name .chevron { transition: none; }
+  .avatar.busy::after, .pulse::after, .live.on .dot, .tool .spin { animation: none; }
+  .feature-name .chevron, .drawer details > summary .icon.chevron { transition: none; }
 }
 @media (max-width: 900px) {
   .board { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -334,6 +471,18 @@ h2 {
     </section>
   </main>
 </div>
+
+<aside class="drawer" id="drawer" aria-labelledby="drawer-title" tabindex="-1" hidden>
+  <header class="drawer-head">
+    <div class="drawer-top">
+      <div class="agent-task" id="drawer-title"></div>
+      <button class="close" id="drawer-close" type="button" aria-label="Close the reasoning"></button>
+    </div>
+    <div class="drawer-sub" id="drawer-sub"></div>
+    <div class="runs" id="runs" role="tablist" aria-label="Agent runs of this task"></div>
+  </header>
+  <div class="drawer-body" id="drawer-body" role="tabpanel"></div>
+</aside>
 
 <script>
 "use strict";
@@ -370,7 +519,10 @@ const ICONS = {  // Constants of this page: the only HTML that is not built from
   clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>',
   chevron: '<path d="m6 3.5 4.5 4.5L6 12.5"/>',
   alert: '<path d="M8 2.2 14.3 13H1.7z"/><path d="M8 6.5v3M8 11.4v.1"/>',
+  close: '<path d="m4 4 8 8M12 4l-8 8"/>',
+  think: '<path d="M5.6 12.2h4.8M6.4 14.2h3.2"/><path d="M8 1.8a4.2 4.2 0 0 0-2.4 7.6c.5.4.8.9.8 1.5v.3h3.2v-.3c0-.6.3-1.1.8-1.5A4.2 4.2 0 0 0 8 1.8z"/>',
 };
+const ROLE = {"tdd-developer": "Developer", "tdd-reviewer": "Reviewer", "tdd-real-tester": "Real tester"};
 const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const $ = id => document.getElementById(id);
 const cards = new Map();     // "<feature>/<task id>" -> the card of the task
@@ -380,6 +532,8 @@ let shown = "";              // the last snapshot that was drawn, without its ti
 let round = 0;               // the number of snapshots drawn: a card of an older round is a task that is gone
 let clock = 0;               // seconds between the clock of the server and the clock of this page
 let limit = 3;               // rejections before a task waits for the human partner
+let last = null;             // the last snapshot
+const reading = {key: null, run: null, picked: false, loaded: {}, busy: false};  // the panel of reasoning
 
 function fill(node, ...children) {  // Replace the content of a node. A child that is null or false is left out.
   node.replaceChildren(...children.filter(child => child != null && child !== false));
@@ -435,21 +589,39 @@ function rejected(task) {
                                : chip(`rejected ${task.rejections} of ${limit}`, "back", "alert");
 }
 
+function opens(card, feature, taskId) {  // A click on the card shows the reasoning of the agents of its task.
+  card.dataset.key = feature + "/" + taskId;
+  card.addEventListener("click", event => {
+    // A click on a control of the card, or on a text to copy, does what it does there.
+    if (!event.target.closest("summary, pre, button, a") && !getSelection().toString()) openReading(card.dataset.key);
+  });
+  return card;
+}
+function runsButton(task) {
+  const count = (task.runs || []).length;
+  if (!count) return null;
+  const button = el("button", "open-runs", icon("think"), count === 1 ? "Reasoning" : `Reasoning · ${count} runs`);
+  button.type = "button";
+  button.addEventListener("click", () => openReading(button.closest("[data-key]").dataset.key));
+  return button;
+}
 function agentCard(agent) {
   const kind = AGENTS[agent.agent] || {style: "", does: ""};
-  return el("article", "agent " + kind.style,
+  return opens(el("article", "agent " + kind.style,
     el("div", "agent-head", avatar(kind.style || "dev", "busy"),
        el("div", "agent-name", el("strong", "mono", agent.agent), el("span", "does", kind.does)), timer(agent.since)),
     el("div", "agent-task", el("span", "id", agent.task), el("span", "title", agent.title)),
-    el("div", "chips", chip(agent.feature), rejected(agent), agent.worktree && chip(agent.worktree, "branch", "mono")));
+    el("div", "chips", chip(agent.feature), rejected(agent), agent.worktree && chip(agent.worktree, "branch", "mono"),
+       runsButton(agent))), agent.feature, agent.task);
 }
 function humanCard(feature, task) {
-  return el("article", "agent human",
+  return opens(el("article", "agent human",
     el("div", "agent-head", avatar("human"),
        el("div", "agent-name", el("strong", "", "Human partner"), el("span", "does", "the workflow waits for your decision"))),
     el("div", "agent-task", el("span", "id", task.id), el("span", "title", task.title)),
-    el("div", "chips", chip(feature.feature), chip(`rejected ${plural(task.rejections, "time")}`, "back", "alert")),
-    task.note && el("p", "remark", task.note));
+    el("div", "chips", chip(feature.feature), chip(`rejected ${plural(task.rejections, "time")}`, "back", "alert"),
+       runsButton(task)),
+    task.note && el("p", "remark", task.note)), feature.feature, task.id);
 }
 function drawAgents(snapshot) {
   const escalated = [], ready = [];
@@ -480,7 +652,8 @@ function drawAgents(snapshot) {
     return card;
   };
   fill($("agents"), ...escalated.map(([feature, task]) => keep([feature.feature, task], () => humanCard(feature, task))),
-       ...snapshot.agents.map(agent => keep(agent, () => agentCard(agent))),
+       ...snapshot.agents.map(agent => ({...agent, runs: runsOf(agent.feature, agent.task)}))
+         .map(agent => keep(agent, () => agentCard(agent))),
        rest && el("div", "empty", el("strong", "", rest[0]), rest[1]));
   people = kept;
   document.title = (working ? `${working} at work · ` : escalated.length ? "Waits for you · " : "") + "TDD progress";
@@ -519,7 +692,7 @@ function fillCard(card, task) {
   const open = card.querySelector("details")?.open;
   const active = Boolean(task.agent);
   card.dataset.task = data;
-  card.className = "card " + task.state;
+  card.className = "card " + task.state + (reading.key === card.dataset.key ? " picked" : "");
   const mark = active ? el("span", "pulse") : task.state === "done" ? icon("check")
     : task.state === "escalated" ? icon("human") : null;
   const stamps = task.state === "done" ? [task.review, task.real_testing].filter(Boolean)
@@ -541,7 +714,7 @@ function fillCard(card, task) {
        task.state === "waiting" && chip("waits for " + task.waiting_for.join(", "), "clock"),
        task.state === "ready" && chip("can start"),
        task.state === "escalated" && chip("waits for you", "human", "alert"),
-       rejected(task), task.worktree && chip(task.worktree, "branch", "mono"), ...stamps),
+       rejected(task), task.worktree && chip(task.worktree, "branch", "mono"), ...stamps, runsButton(task)),
     more);
 }
 
@@ -573,7 +746,7 @@ function drawFeature(feature) {
   const wanted = Object.fromEntries(COLUMNS.map(column => [column.key, []]));
   for (const task of tasks) {
     const key = feature.feature + "/" + task.id;
-    if (!cards.has(key)) cards.set(key, el("article"));
+    if (!cards.has(key)) cards.set(key, opens(el("article"), feature.feature, task.id));
     const card = cards.get(key);
     fillCard(card, task);
     card.round = round;
@@ -628,6 +801,7 @@ function glide(before) {
 
 function draw(snapshot) {
   const before = shown ? places() : null;
+  last = snapshot;
   shown = JSON.stringify({...snapshot, time: 0});
   round += 1;
   limit = snapshot.max_rejections || limit;
@@ -644,7 +818,169 @@ function draw(snapshot) {
       $("features").children.length !== blocks.length) $("features").replaceChildren(...blocks);
   drawEvents(snapshot.events);
   glide(before);
+  if (reading.key) drawReading();
 }
+
+/* The panel of reasoning: what each agent of a task was told, said, thought and did, read from its transcript. */
+function findTask(key) {
+  for (const feature of last?.features || [])
+    for (const task of feature.tasks || []) if (feature.feature + "/" + task.id === key) return [feature, task];
+  return [null, null];
+}
+function runsOf(feature, taskId) {
+  return findTask(feature + "/" + taskId)[1]?.runs || [];
+}
+function openReading(key) {
+  const changed = reading.key !== key;
+  Object.assign(reading, {key, picked: changed ? false : reading.picked, run: changed ? null : reading.run});
+  $("drawer").hidden = false;
+  drawReading();
+  loadRun();
+  if (changed) $("drawer").focus({preventScroll: true});
+}
+function closeReading() {
+  reading.key = null;
+  $("drawer").hidden = true;
+  markPicked();
+}
+function markPicked() {
+  for (const card of document.querySelectorAll(".card, .agent"))
+    card.classList.toggle("picked", Boolean(reading.key) && card.dataset.key === reading.key);
+}
+function role(agent) {
+  return ROLE[agent] || agent;
+}
+function drawReading() {
+  const [feature, task] = findTask(reading.key);
+  markPicked();
+  if (!task) {
+    fill($("drawer-title"), el("span", "title", reading.key));
+    $("drawer-sub").textContent = "This task is no longer in specs/.";
+    fill($("runs"));
+    fill($("drawer-body"));
+    return;
+  }
+  const runs = task.runs || [];
+  if (!reading.picked || !runs.some(run => run.id === reading.run)) reading.run = runs.at(-1)?.id || null;
+  fill($("drawer-title"), el("span", "id", task.id), el("span", "title", task.title));
+  $("drawer-sub").textContent = `${feature.feature} · ${task.status}` +
+    (runs.length ? ` · ${plural(runs.length, "agent run")}, oldest first` : "");
+  const tabs = runs.map((run, index) => {
+    const kind = AGENTS[run.agent]?.style || "";
+    const tab = el("button", "run-tab " + kind, avatar(kind || "dev", "small"), `${role(run.agent)} ${index + 1}`,
+                   run.started && el("time", "", hour(run.started).slice(0, 5)), !run.finished && el("span", "pulse"));
+    tab.type = "button";
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(run.id === reading.run));
+    tab.title = run.finished ? "This agent has finished" : "This agent works now";
+    tab.addEventListener("click", () => {
+      Object.assign(reading, {run: run.id, picked: run.id !== runs.at(-1).id});
+      drawReading();
+      loadRun();
+    });
+    return tab;
+  });
+  const same = tabs.length === $("runs").children.length &&
+    tabs.every((tab, index) => tab.outerHTML === $("runs").children[index].outerHTML);
+  if (!same) fill($("runs"), ...tabs);
+  $("runs").hidden = !tabs.length;
+  const run = runs.find(item => item.id === reading.run);
+  if (!run) {
+    $("drawer-body").dataset.run = "";
+    fill($("drawer-body"), el("div", "empty", el("strong", "", "No transcript for this task yet"),
+      "An agent run is listed here when Claude Code starts the developer, the reviewer or the real tester of this task. " +
+      "The page reads the transcripts that Claude Code writes in ~/.claude/projects/. It finds a run when the prompt " +
+      "of the agent names the task file: specs/" + feature.feature + "/tasks/" + task.id + ".md."));
+    return;
+  }
+  drawRun(run, reading.loaded[run.id]);
+}
+
+async function loadRun() {
+  const [, task] = findTask(reading.key);
+  const run = (task?.runs || []).find(item => item.id === reading.run);
+  if (!run || reading.busy || (reading.loaded[run.id]?.finished && run.finished)) return;
+  reading.busy = true;
+  try {
+    const answer = await fetch("api/transcript/" + encodeURIComponent(run.id), {cache: "no-store"});
+    if (answer.ok) {
+      reading.loaded[run.id] = await answer.json();
+      if (reading.run === run.id) drawRun(run, reading.loaded[run.id]);
+    }
+  } catch (error) {
+    // The server does not answer: the status line says so, and the next refresh asks again.
+  } finally {
+    reading.busy = false;
+  }
+}
+
+function step(item, running) {
+  const at = item.time ? el("time", "", hour(item.time)) : el("time", "");
+  const node = el("li", "step " + item.kind + (item.kind === "tool" && item.error ? " failed" : ""), at);
+  if (item.kind === "prompt") {
+    const first = item.text.trim().split("\n")[0];
+    node.append(el("div", "", el("details", "prompt",
+      el("summary", "", icon("chevron"), el("span", "label", "Prompt"), el("span", "first", first)),
+      el("pre", "", item.text))));
+  } else if (item.kind === "text") {
+    node.append(el("div", "", el("div", "say", item.text)));
+  } else if (item.kind === "thinking") {
+    const seconds = item.seconds ? ` · ${item.seconds.toFixed(1)} s` : "";
+    node.append(el("div", "", item.text
+      ? el("div", "think", el("div", "label", icon("think"), "Reasoning" + seconds), el("div", "say", item.text))
+      : el("div", "think hidden", `Reasoning${seconds}. Claude Code keeps no text of it in the transcript.`)));
+  } else {
+    const state = item.result !== null ? icon(item.error ? "alert" : "check")
+      : running ? el("span", "spin") : null;
+    const parts = [el("span", "part", "Input"), el("pre", "", item.input)];
+    if (item.result !== null) parts.push(el("span", "part", item.error ? "Output (error)" : "Output"),
+                                         el("pre", item.error ? "failed" : "", item.result || "(empty)"));
+    node.append(el("div", "", el("details", "tool" + (item.error ? " failed" : ""),
+      el("summary", "", icon("chevron"), el("span", "tool-name", item.name), el("span", "what", item.summary),
+         el("span", "state", state)), ...parts)));
+  }
+  return node;
+}
+
+function drawRun(run, data) {
+  const body = $("drawer-body"), kind = AGENTS[run.agent]?.style || "";
+  const fresh = body.dataset.run !== run.id;
+  const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+  if (fresh) {
+    body.dataset.run = run.id;
+    fill(body, el("div", "run-info " + kind), el("ol", "steps " + kind));
+    body.scrollTop = 0;
+  }
+  const steps = data?.steps || [];
+  const tools = steps.filter(item => item.kind === "tool").length;
+  const facts = [run.started && `started ${hour(run.started)}`, run.finished ? "finished" : "works now",
+                 data && plural(tools, "tool call")].filter(Boolean).join(" · ");
+  fill(body.querySelector(".run-info"), avatar(kind || "dev", run.finished ? "small" : "small busy"),
+    el("strong", "mono", run.agent), facts);
+  const list = body.querySelector(".steps");
+  if (!data) {
+    fill(list, el("li", "step", el("time", ""), el("div", "", el("span", "say", "Reading the transcript..."))));
+    return;
+  }
+  // A step keeps its node while it does not change: an open detail stays open. A tool call that waits for its
+  // output changes when the run finishes: its spinner goes.
+  const keyOf = item => JSON.stringify(item) + (item.kind === "tool" && item.result === null ? run.finished : "");
+  [...list.children].forEach((node, index) => { if (!steps[index] || node.dataset.step !== keyOf(steps[index])) node.remove(); });
+  steps.forEach((item, index) => {
+    const key = keyOf(item);
+    if (list.children[index]?.dataset.step === key) return;
+    const node = step(item, !run.finished);
+    node.dataset.step = key;
+    const after = list.children[index];
+    after ? list.insertBefore(node, after) : list.append(node);
+  });
+  while (list.children.length > steps.length) list.lastElementChild.remove();
+  if (!fresh && atEnd && !run.finished) body.scrollTop = body.scrollHeight;
+}
+
+$("drawer-close").append(icon("close"));
+$("drawer-close").addEventListener("click", closeReading);
+addEventListener("keydown", event => { if (event.key === "Escape" && reading.key) closeReading(); });
 
 async function refresh() {
   try {
@@ -656,6 +992,7 @@ async function refresh() {
     $("live").className = "live on";
     $("live-text").textContent = "Live · read at " + hour(snapshot.time);
     $("main").classList.remove("stale");
+    if (reading.key) loadRun();
   } catch (error) {
     $("live").className = "live off";
     $("live-text").textContent = "No answer from the server. Start web.py again: this page then goes on.";
