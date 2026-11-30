@@ -30,5 +30,8 @@ Read the reference file of the type. Then list the cases that the prototype show
 ## Step 2 — Write
 Write the file in the format of the reference file, with every case of the list.
 
-## Step 3 — Report
+## Step 3 — Check
+Read the file from the disk before the report. When the file is not there (a tool refused to write it, for example), report no prototype: say that the file was not written and why, and stop.
+
+## Step 4 — Report
 Give the path of the file, say how to look at it, ask "What do you want to change?" and stop. Do not implement the feature.
