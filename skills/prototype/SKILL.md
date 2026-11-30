@@ -1,6 +1,6 @@
 ---
 name: prototype
-description: Writes a throwaway prototype that shows the human partner what a feature will look like, before any code of the feature is written. The prototype is one file `prototype/<name>.<extension>`: a static HTML page for a UI of any technology, the transcript of a terminal session for a command line, example requests and responses for an HTTP API. Use when the user asks to prototype, mock up, sketch or preview a screen, a window, a page, a command line or an API.
+description: Writes a throwaway prototype that shows the human partner what a feature will look like, before any code of the feature is written. The prototype is one file `prototype/<name>.<extension>`: a static HTML page for a UI of any technology, the transcript of a terminal session for a command line, example requests and responses for an HTTP API, the declarations and example calls of a code API (a class, a function, a library). Use when the user asks to prototype, mock up, sketch or preview a screen, a window, a page, a command line or an API.
 ---
 
 # Prototype
@@ -21,6 +21,7 @@ A prototype is one file that shows the final result of a feature. The human part
 | UI | a screen, a window, a page or a dialog, of any technology | `prototype/<name>.html` | `ui.md` |
 | CLI | the commands that the user types, and what they print | `prototype/<name>.md` | `cli.md` |
 | HTTP API | the requests and their responses | `prototype/<name>.md` | `api.md` |
+| Code API | the types and the functions that a developer calls, and their results | `prototype/<name>.md` | `code-api.md` |
 
 A reference file holds the format of one type. It is in the folder of this file.
 
