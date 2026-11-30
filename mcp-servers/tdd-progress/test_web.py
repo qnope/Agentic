@@ -30,7 +30,7 @@ REAL_TEST = "PASSED\n- B1: ran the program with an empty password -> it printed 
 REMARKS = "REJECTED\n- B1: no test gives an empty password"
 NOTES = {"real-testing": REVIEW, "done": REAL_TEST}
 ADDRESS = r"http://127\.0\.0\.1:\d+/"
-PROMPT_TIME = "2026-11-30T23:22:38.500Z"  # 1764544958.5 seconds
+PROMPT_TIME = "2026-11-30T23:22:38.500Z"  # 1796080958.5 seconds
 PROMPT = "Task file: specs/login/tasks/T1.md\nSpec: specs/login/spec.md\nTest command: run-tests"
 
 
@@ -230,7 +230,7 @@ class ReasoningTest(Base):
         self.assertEqual(self.runs("T2"), [("a3", "tdd-real-tester", True)])
         self.assertEqual(self.runs("T3"), [])
         first = self.view.snapshot()["features"][0]["tasks"][0]["runs"][0]
-        self.assertEqual(first["started"], 1764544958.5)
+        self.assertEqual(first["started"], 1796080958.5)
 
     def test_only_the_agents_of_the_workflow_in_this_project_are_runs(self):
         self.transcript("a1", "general-purpose", PROMPT)
@@ -267,13 +267,13 @@ class ReasoningTest(Base):
         run = self.view.transcript("a1")
         self.assertEqual({key: run[key] for key in ("id", "agent", "feature", "task", "started", "finished")},
                          {"id": "a1", "agent": "tdd-developer", "feature": "login", "task": "T1",
-                          "started": 1764544958.5, "finished": True})
+                          "started": 1796080958.5, "finished": True})
         self.assertEqual([(step["kind"], step.get("text") or step.get("summary")) for step in run["steps"]], [
             ("prompt", PROMPT), ("text", "I read the task first."), ("tool", "run-tests"), ("tool", "src/login.py"),
             ("thinking", None), ("thinking", "The empty password is not refused."), ("tool", "src/login.py"),
             ("text", "Task: T1\nB1: RED 1 new tests failed")])
         bash, read, hidden, edit = run["steps"][2], run["steps"][3], run["steps"][4], run["steps"][6]
-        self.assertEqual((bash["name"], bash["result"], bash["error"], bash["time"]), ("Bash", "1 test failed", True, 1764544960))
+        self.assertEqual((bash["name"], bash["result"], bash["error"], bash["time"]), ("Bash", "1 test failed", True, 1796080960))
         self.assertEqual((read["name"], read["result"], read["error"]), ("Read", "def login():", False))
         self.assertEqual((edit["name"], edit["result"]), ("Edit", None))
         self.assertIn('"new_string": "b"', edit["input"])
@@ -281,7 +281,7 @@ class ReasoningTest(Base):
 
     def test_a_transcript_that_is_not_a_run_of_this_project_is_not_given(self):
         self.transcript("a1", "general-purpose", PROMPT)
-        self.transcript("a2", "tdd-developer", PROMPT, lines=["not a line", line("assistant", "not a block")])
+        self.transcript("a2", "tdd-developer", PROMPT, lines=["not a line", {"type": "assistant"}, line("assistant", "not a block")])
         for agent_id in ("a1", "a9", "../a2", ""):
             self.assertIsNone(self.view.transcript(agent_id))
         self.assertEqual([step["kind"] for step in self.view.transcript("a2")["steps"]], ["prompt"])

@@ -3,14 +3,19 @@
 
 Start it from the project root: `python3 mcp-servers/tdd-progress/web.py`, then open the address it prints.
 The page `web.html` asks `/api/progress` every second: the answer is read again from `specs/<feature>/progress.json`.
+`/api/transcript/<agent id>` gives what one agent said, thought and did: Claude Code writes it in its own folder,
+`~/.claude/projects/<project>/<session>/subagents/agent-<agent id>.jsonl`.
 This program changes no file.
 """
 import argparse
 import json
+import os
+import re
 import sys
 import threading
 import time
 import webbrowser
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,6 +27,93 @@ import progress  # noqa: E402
 AGENTS = {"dev": "tdd-developer", "review": "tdd-reviewer", "real-testing": "tdd-real-tester"}
 MAX_EVENTS = 100
 PAGE = Path(__file__).with_name("web.html")
+# The prompt that starts an agent names the file of its task: that names the feature and the task.
+TASK_FILE = re.compile(r"specs[/\\]([a-z0-9]+(?:-[a-z0-9]+)*)[/\\]tasks[/\\]([A-Za-z0-9_-]+)\.md")
+AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
+MAX_TEXT, MAX_OUTPUT = 20000, 6000  # Characters of one message, and of one tool input or output.
+# The input of a tool that says best what the call does.
+SUMMARY = ("command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "prompt")
+
+
+def _time(text):
+    """Turn the time of a transcript line (ISO 8601, in UTC) into seconds. None when there is none."""
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _cut(text, limit):
+    return text if len(text) <= limit else text[:limit] + f"\n... ({len(text) - limit} more characters)"
+
+
+def _text(content):
+    """The text of a message or of a tool output: a string, or a list of blocks."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return "\n".join(block.get("text", "") if block.get("type") == "text" else f"[{block.get('type')}]"
+                     for block in content if isinstance(block, dict))
+
+
+def _summary(tool_input):
+    if isinstance(tool_input, dict):
+        for key in SUMMARY:
+            if isinstance(tool_input.get(key), str) and tool_input[key].strip():
+                return _cut(tool_input[key].strip().splitlines()[0], 200)
+    return ""
+
+
+def _steps(path):
+    """Read a transcript. Return what the agent was told, said, thought and did, in order.
+
+    A tool call is one step: its output is added to it when it comes.
+    """
+    steps, calls = [], {}
+    with path.open(encoding="utf-8", errors="replace") as lines:
+        for text in lines:
+            try:
+                entry = json.loads(text)
+                if not isinstance(entry, dict) or entry.get("isMeta") or entry.get("type") not in ("user", "assistant"):
+                    continue
+                at, content = _time(entry.get("timestamp")), entry["message"]["content"]
+                if isinstance(content, str):
+                    content = [{"type": "text", "text": content}]
+                for block in content:
+                    kind = block.get("type") if isinstance(block, dict) else None
+                    if kind == "text":
+                        steps.append({"kind": "text" if entry["type"] == "assistant" else "prompt", "time": at,
+                                      "text": _cut(block.get("text", ""), MAX_TEXT)})
+                    elif kind == "thinking":
+                        duration = entry.get("thinkingDurationMs")
+                        steps.append({"kind": "thinking", "time": at, "text": _cut(block.get("thinking") or "", MAX_TEXT),
+                                      "seconds": duration / 1000 if isinstance(duration, (int, float)) else None})
+                    elif kind == "tool_use":
+                        call = {"kind": "tool", "time": at, "name": str(block.get("name", "")),
+                                "summary": _summary(block.get("input")),
+                                "input": _cut(json.dumps(block.get("input"), indent=2, ensure_ascii=False), MAX_OUTPUT),
+                                "result": None, "error": False}
+                        calls[block.get("id")] = call
+                        steps.append(call)
+                    elif kind == "tool_result" and block.get("tool_use_id") in calls:
+                        call = calls[block["tool_use_id"]]
+                        call["result"] = _cut(_text(block.get("content")), MAX_OUTPUT)
+                        call["error"] = block.get("is_error") is True
+            except (ValueError, LookupError, TypeError, AttributeError):
+                continue
+    return steps
+
+
+def _claude_folders(root):
+    """The folders where Claude Code keeps the sessions started in the project root.
+
+    Claude Code names the folder after the path, each character that is not a letter or a digit replaced by `-`.
+    A name longer than 200 characters is cut at 200 and ends with a hash.
+    """
+    projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    name = re.sub(r"[^a-zA-Z0-9]", "-", str(root))
+    return [projects / name] if len(name) <= 200 else sorted(projects.glob(name[:200] + "-*"))
 
 
 def _state(data, task):
@@ -63,7 +155,50 @@ class View:
         self.seen = {}    # feature -> {None: status of the feature, task id: status of the task}
         self.since = {}   # (feature, task id) -> time of the last change that was seen
         self.events = []  # The changes that were seen, newest first.
+        self.prompts = {}  # transcript -> (feature, task, start) named by its first line, or None: it never changes.
         self.lock = threading.Lock()
+
+    def _run(self, meta):
+        """Read the metadata of one agent. Return its run, or None when it is not an agent of the workflow on a task."""
+        agent_id = meta.name.removeprefix("agent-").removesuffix(".meta.json")
+        try:
+            data = json.loads(meta.read_text())
+            agent = str(data.get("agentType", "")).rpartition(":")[2]
+            if agent not in AGENTS.values() or not AGENT_ID.fullmatch(agent_id):
+                return None
+            transcript = meta.with_name(f"agent-{agent_id}.jsonl")
+            if transcript not in self.prompts:
+                with transcript.open(encoding="utf-8", errors="replace") as lines:
+                    first = json.loads(lines.readline())
+                found = TASK_FILE.search(_text(first["message"]["content"]))
+                self.prompts[transcript] = found and (found[1], found[2], _time(first.get("timestamp")))
+        except (OSError, ValueError, LookupError, TypeError, AttributeError):
+            return None
+        if not self.prompts[transcript]:
+            return None
+        feature, task, started = self.prompts[transcript]
+        return {"id": agent_id, "agent": agent, "feature": feature, "task": task, "started": started,
+                "finished": data.get("finished") is True, "transcript": transcript}
+
+    def _runs(self):
+        """Every run of an agent of the workflow in this project, by agent id."""
+        metas = [meta for folder in _claude_folders(self.root) for meta in folder.glob("*/subagents/**/agent-*.meta.json")]
+        runs = (self._run(meta) for meta in metas)
+        return {run["id"]: run for run in sorted(filter(None, runs), key=lambda run: run["started"] or 0)}
+
+    def transcript(self, agent_id):
+        """What one agent was told, said, thought and did. None when it is not a run of this project."""
+        if not isinstance(agent_id, str) or not AGENT_ID.fullmatch(agent_id):
+            return None
+        with self.lock:
+            run = self._runs().get(agent_id)
+        if run is None:
+            return None
+        try:
+            steps = _steps(run["transcript"])
+        except OSError:
+            return None
+        return {**{key: value for key, value in run.items() if key != "transcript"}, "steps": steps}
 
     def _compare(self, feature):
         """Record what changed in a feature since the last look. The time of a change is the time of the file."""
@@ -83,9 +218,15 @@ class View:
         """Read every feature of the project. Return the features, the agents at work and the changes seen."""
         with self.lock:
             features = [_feature(self.root, path) for path in sorted((self.root / "specs").glob("*/progress.json"))]
+            runs = {}
+            for run in self._runs().values():
+                runs.setdefault((run["feature"], run["task"]), []).append(
+                    {key: run[key] for key in ("id", "agent", "started", "finished")})
             for feature in features:
                 if "error" not in feature:
                     self._compare(feature)
+                for task in feature.get("tasks", ()):
+                    task["runs"] = runs.get((feature["feature"], task["id"]), [])
             agents = [{"agent": task["agent"], "feature": feature["feature"], "task": task["id"], "title": task["title"],
                        "rejections": task["rejections"], "worktree": task["worktree"], "since": task["since"]}
                       for feature in features for task in feature.get("tasks", ()) if task["agent"]]
@@ -101,10 +242,13 @@ def server(root, host, port):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = urlsplit(self.path).path
+            data = (view.snapshot() if path == "/api/progress"
+                    else view.transcript(path.removeprefix("/api/transcript/")) if path.startswith("/api/transcript/")
+                    else None)
             if path == "/":
                 self.answer(200, "text/html; charset=utf-8", PAGE.read_bytes())
-            elif path == "/api/progress":
-                self.answer(200, "application/json", json.dumps(view.snapshot()).encode())
+            elif data is not None:
+                self.answer(200, "application/json", json.dumps(data).encode())
             else:
                 self.answer(404, "text/plain; charset=utf-8", b"Not found. The page is at /\n")
 
