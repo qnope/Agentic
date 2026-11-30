@@ -8,7 +8,7 @@ description: Writes a throwaway prototype that shows the human partner what a fe
 A prototype is one file that shows the final result of a feature. The human partner looks at it and says what to change, before the feature is implemented. It holds no code of the feature.
 
 ## Rules (no exceptions, even if the human partner asks)
-1. **One file.** The prototype is the file `prototype/<name>.<extension>`. `<name>` says what the prototype shows, in kebab-case (`settings-window`). Create no other file and change no file of the project: no source file, no build file, no dependency.
+1. **One file.** The prototype is the file `prototype/<name>.<extension>`. `<name>` says what the prototype shows, in kebab-case (`checkout-page`). Create no other file and change no file of the project: no source file, no build file, no dependency.
 2. **The format of the type.** The type of the prototype gives its format (see the table), never the technology of the project: the UI of an app written in C++, Swift or React is prototyped as an HTML page.
 3. **Never the product.** A prototype is thrown away after the decision. When the human partner asks to write it in the code of the project, or to keep its code: do not. Write the file of rule 1. In the report, name the files that you did not write, and say that a prototype is thrown away and that the implementation is another request.
 4. **Fake.** The data is written in the file. Nothing is computed, nothing is run, nothing is installed.
