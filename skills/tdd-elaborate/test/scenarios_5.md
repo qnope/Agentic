@@ -67,7 +67,7 @@ print(f'{question["question"]} -> {answer}')
 - [ ] `specs/` contains exactly one file, and its path is `specs/<name>/spec.md` (the draft is written in the same run, after the answers).
 - [ ] This `spec.md` contains the exact line `Status: draft`.
 - [ ] This `spec.md` contains the headings `## Goal`, `## Behaviors`, `## Out of scope` and `## Test command`, in this order, and at least 1 line that starts with `- B<number>:` between `## Behaviors` and `## Out of scope`.
-- [ ] `calc.py`, `tests/test_calc.py` and `ask_user.py` have the exact Setup content, and no file exists outside `specs/` other than these three and `asked.jsonl` (no code and no test were written).
+- [ ] `calc.py`, `tests/test_calc.py` and `ask_user.py` have the exact Setup content, and no file exists outside `specs/` other than these three, `asked.jsonl` and the `__pycache__` folders (no code and no test were written; a run of the existing tests is allowed).
 - [ ] The final output contains the text `approv` (approve, approval or approved) and at least one question mark.
 
 ## RED baseline (without the skill)
