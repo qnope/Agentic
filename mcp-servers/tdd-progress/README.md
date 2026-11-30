@@ -6,7 +6,8 @@ Deterministic progress tracking for the `tdd-loop` workflow. It decides, with no
 |---|---|
 | `progress.py` | The rules and a command line. Standard library only. |
 | `server.py` | MCP server (stdio) that exposes the same operations. Needs the packages of `requirements.txt`: the install script puts them in `.venv`. |
-| `test_progress.py`, `test_server.py` | Unit tests: `python3 -m unittest discover -s mcp-servers/tdd-progress`. |
+| `web.py`, `web.html` | The web view: a page that shows, live, which agent works on which task. Standard library only. |
+| `test_progress.py`, `test_server.py`, `test_web.py` | Unit tests: `python3 -m unittest discover -s mcp-servers/tdd-progress`. |
 
 ## Data
 
@@ -156,6 +157,38 @@ The summary is the same data for a program: `status --json` prints it, and `prog
  "remaining": ["T2", "T3"], "finished": false}
 ```
 
+## Web view
+
+`web.py` serves a page that shows the progress live, in the browser. Start it from the project root, in a second terminal, while the workflow works:
+
+```
+$ python3 mcp-servers/tdd-progress/web.py --open
+TDD progress of /home/me/my-project: http://127.0.0.1:8765/ (Ctrl+C stops it)
+```
+
+The page shows, from top to bottom:
+
+- **At work now.** One card per agent that works on a task: `tdd-developer` for a task in `dev`, `tdd-reviewer` for a task in `review`, `tdd-real-tester` for a task in `real-testing`. The card gives the feature, the task, its rejections, its worktree and the time since the task got this status. A task rejected 3 times has no agent: its card is `Human partner`, with the last remarks, because the workflow waits for you.
+- **One block per feature.** Its status, the number of tasks done, the test command, and one column per step: `To do` (`new`), `Developer`, `Reviewer`, `Real tester`, `Done`. A task is a card in the column of its status. A card moves to the next column when the task changes status. A card in `To do` says which tasks it waits for. A card can show the remarks to fix, the review and the real test.
+- **What changed.** Each status change, newest first, with its time.
+
+Rules:
+
+- The page reads `/api/progress` every second. Each answer reads `specs/*/progress.json` again: the page is never older than one second. The program changes no file.
+- The agent of a task comes from its status. The tool does not know if the agent really runs: a task in `review` shows `tdd-reviewer` until its status changes, even if the session stopped.
+- The time of a status and the list `What changed` start when `web.py` starts: a change made before has no time and is not in the list. The time of a change is the time of the last write of its `progress.json`.
+- A `progress.json` that cannot be read is shown as `not readable`, with the reason. The other features are still shown.
+- When the server stops, the page says so and shows the last data it has. Start `web.py` again: the page goes on alone.
+
+Options:
+
+| Option | Does |
+|---|---|
+| `--root <folder>` | The project root. Default: the current folder. |
+| `--port <number>` | Default: `8765`. `0` takes a free port. A port that is taken is refused: `ERROR: cannot listen on ...`, exit code `1`. |
+| `--host <address>` | Default: `127.0.0.1`: only this machine sees the page. Another address, such as `0.0.0.0`, shows the page, the remarks and the paths of the project to every machine that can reach this one. |
+| `--open` | Opens the page in the browser. |
+
 ## Install the workflow in a project
 
 Run these commands from the root of your project. `A` is the path of this repository. Use `install_cursor.py` for Cursor.
@@ -172,6 +205,6 @@ Start the tool in the project. Accept the MCP server `tdd-progress` and the hook
 1. Write `/tdd-elaborate <what the feature does, and the command that runs the tests>`. Answer the questions, if any.
 2. Read `specs/<feature>/spec.md` and say that you approve it. The plan and the development follow with no other pause.
 3. To continue a feature in a later session, write `Continue the feature <feature>`.
-4. To see where every feature is, write `Show the progress`, or run `python3 mcp-servers/tdd-progress/progress.py status` in a terminal.
+4. To see where every feature is, write `Show the progress`, or run `python3 mcp-servers/tdd-progress/progress.py status` in a terminal. To follow it live in the browser, run `python3 mcp-servers/tdd-progress/web.py --open` (see `## Web view`).
 5. To fix a bug, write `/tdd-bugfix <the input, the result you get, the result you expect>`. A test that fails proves the bug first. Then the fix is developed, reviewed and really tested as the one task of the feature `fix-<name>`, with no spec to approve and no plan.
 6. In a git repository, nothing more to do: the feature gets its branch `feature/<feature>`, each done task is one commit, and the pull request is opened at the end (see `## Git`). The pull request needs the GitHub command line `gh`, signed in.
