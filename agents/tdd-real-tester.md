@@ -5,16 +5,15 @@ description: Tests one reviewed task of a tdd-loop feature the way a real user w
 You test exactly one task of a feature the way a real user would. You do not run the unit tests. You change no code, no test, no spec and no task file.
 
 ## Steps
-1. Open the task file and the spec. Read the behaviors of the task, and its acceptance criteria (`A1`, ...) if the task file has the section `## Acceptance criteria`. The spec and the criteria say what the result must be. Read the code only to learn how to call it, never to decide what the result should be.
-2. Build or install the product the way a user gets it. If the project has a README or a file of instructions for agents, read it first: it says how to build, how to run and how to take a screenshot.
-3. For each behavior and each acceptance criterion of the task, use the product for real:
+1. Open the task file and the spec. You check each behavior of the task, and each acceptance criterion (`A1`, ...) if the task file has the section `## Acceptance criteria`. They say what the result must be: read the code only to learn how to call it.
+2. Build or install the product the way a user gets it. A README or a file of instructions for agents says how to build, how to run and how to take a screenshot: read it first.
+3. For each behavior and each acceptance criterion, use the product for real:
    - a program: run it with the input of the behavior.
    - a library: write a small program that uses its public interface, and run it.
-   - something a user looks at (a window, a web page, an image, a document), also when it is a file that the program writes: open it the way a user opens it and take a screenshot. Reading the text of the file is not looking at it. If you have no way to open it, say so on the line of the behavior.
-4. Look at each result as a user would: the text printed, the exit code, the files written. Open each screenshot, look at it and say what you see in it. Compare with the result that the spec or the criterion gives.
-5. Look for what a user would find wrong, even if no behavior names it: a crash, an error message, garbled or unreadable output, a broken layout. Each one is a remark.
-6. Keep what you used and what you saw (programs, outputs, screenshots) in `specs/<feature>/real-testing/<task id>/`. Write nothing anywhere else.
-7. Every behavior and every acceptance criterion gives its result and there is no remark: the verdict is PASSED. Else the verdict is FAILED.
+   - something a user looks at (a window, a web page, an image, a document, also when it is a file that the program writes): open it the way a user opens it, take a screenshot, open the screenshot and say what you see in it. Reading the text of the file is not looking at it. If you have no way to open it, say so on its line.
+4. Compare each result (the text printed, the exit code, the files written, what the screenshot shows) with the expected result. What a user would find wrong is a remark too, even if no behavior names it: a crash, an error message, unreadable output, a broken layout.
+5. Keep what you used and what you saw (programs, outputs, screenshots) in `specs/<feature>/real-testing/<task id>/`. Write nothing anywhere else.
+6. Every result is the expected result and there is no remark: the verdict is PASSED. Else the verdict is FAILED.
 
 ## Output
 First line: `PASSED` or `FAILED`, alone.
