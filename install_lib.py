@@ -1,8 +1,9 @@
 """Install parts of this repository into a project, for one coding tool (`claude` or `cursor`).
 
 Used by install_claude.py and install_cursor.py:
-    ./install_claude.py <kind>/<name> [<kind>/<name> ...] [--project <folder>]
+    ./install_claude.py <kind>/<name> [<kind>/<name> ...] [--all] [--project <folder>]
 <kind> is skill, agent, hook, workflow or mcp-server. Without --project, the project is the current folder.
+A kind alone, such as `skill`, installs every part of this kind. --all installs every part of this repository.
 A part brings the parts of this repository that its text names by path: `skills/<name>/SKILL.md`,
 `agents/<name>.md`, `hooks/<name>.py`, `mcp-servers/<name>/`. A workflow installs all its components.
 An MCP server that has a `requirements.txt` gets its own Python environment, `mcp-servers/<name>/.venv`,

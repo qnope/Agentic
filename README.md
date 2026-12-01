@@ -27,10 +27,14 @@ cd ~/my-project
 ```
 ./install_claude.py skill/tdd-plan agent/tdd-reviewer --project ~/my-project
 ./install_cursor.py hook/tdd_gate --project ~/my-project
+./install_claude.py --all --project ~/my-project
+./install_claude.py skill agent --project ~/my-project
 ./install_claude.py
 ```
 
-The last command, with no part, lists the parts of this repository and installs nothing.
+- `--all` installs every part that the script lists with no part: every skill, agent, hook, MCP server and workflow of this repository.
+- A kind alone, such as `skill` or `agent`, installs every part of this kind. Each part still brings the parts that its text names.
+- With no part and no `--all`, the script lists the parts of this repository and installs nothing.
 
 A part is `<kind>/<name>`. This is where each kind goes in the project:
 
@@ -41,6 +45,8 @@ A part is `<kind>/<name>`. This is where each kind goes in the project:
 | `hook/<name>` | `hooks/<name>.py`, registered as a `Stop` hook in `.claude/settings.json` | `hooks/<name>.py` and the adapter `.cursor/hooks/<name>.py`, registered as a `stop` hook in `.cursor/hooks.json` |
 | `mcp-server/<name>` | `mcp-servers/<name>/` and its Python environment `mcp-servers/<name>/.venv`, registered in `.mcp.json` | `mcp-servers/<name>/` and its Python environment `mcp-servers/<name>/.venv`, registered in `.cursor/mcp.json` |
 | `workflow/<name>` | every component that `workflows/<name>.md` names | the same |
+| `<kind>` alone | every part of this kind | the same |
+| `--all` | every part of this repository | the same |
 
 Rules:
 
