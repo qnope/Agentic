@@ -6,7 +6,8 @@ Deterministic progress tracking for the `tdd-loop` workflow. It decides, with no
 |---|---|
 | `progress.py` | The rules and a command line. Standard library only. |
 | `server.py` | MCP server (stdio) that exposes the same operations. Needs the packages of `requirements.txt`: the install script puts them in `.venv`. |
-| `test_progress.py`, `test_server.py` | Unit tests: `python3 -m unittest discover -s mcp-servers/tdd-progress`. |
+| `web.py`, `web.html` | The web view: a page that shows, live, which agent works on which task. Standard library only. |
+| `test_progress.py`, `test_server.py`, `test_web.py` | Unit tests: `python3 -m unittest discover -s mcp-servers/tdd-progress`. |
 
 ## Data
 
@@ -156,6 +157,56 @@ The summary is the same data for a program: `status --json` prints it, and `prog
  "remaining": ["T2", "T3"], "finished": false}
 ```
 
+## Web view
+
+`web.py` serves a page that shows the progress live, in the browser. Start it from the project root, in a second terminal, while the workflow works:
+
+```
+$ python3 mcp-servers/tdd-progress/web.py --open
+TDD progress of /home/me/my-project: http://127.0.0.1:8765/ (Ctrl+C stops it)
+```
+
+The page shows, from top to bottom:
+
+- **At work now.** One card per agent that works on a task: `tdd-developer` for a task in `dev`, `tdd-reviewer` for a task in `review`, `tdd-real-tester` for a task in `real-testing`. The card gives the feature, the task, its rejections, its worktree and the time since the task got this status. A task rejected 3 times has no agent: its card is `Human partner`, with the last remarks, because the workflow waits for you.
+- **One block per feature.** Its status, the number of tasks done, the test command, and one column per step: `To do` (`new`), `Developer`, `Reviewer`, `Real tester`, `Done`. A task is a card in the column of its status. A card moves to the next column when the task changes status. A card in `To do` says which tasks it waits for. A card can show the remarks to fix, the review and the real test.
+- **What changed.** Each status change, newest first, with its time.
+- **The reasoning of the agents.** A click on a card of a task, or on its button `Reasoning`, opens a panel on the right side. The panel has one tab per run of an agent on this task, oldest first: for example `Developer 1`, `Reviewer 2`, `Developer 3`. A tab shows, in order and with the time of each step: the prompt that the main agent gave, each message of the agent, its reasoning, and each tool call (a command, a file read or changed) with its input and its output. A failed tool call is marked. The tab of an agent that works now shows its new steps every second. `Escape` or the button `×` closes the panel.
+
+Rules:
+
+- The page reads `/api/progress` every second. Each answer reads `specs/*/progress.json` again: the page is never older than one second. The program changes no file.
+- The agent of a task comes from its status. The tool does not know if the agent really runs: a task in `review` shows `tdd-reviewer` until its status changes, even if the session stopped.
+- The time of a status and the list `What changed` start when `web.py` starts: a change made before has no time and is not in the list. The time of a change is the time of the last write of its `progress.json`.
+- A `progress.json` that cannot be read is shown as `not readable`, with the reason. The other features are still shown.
+- When the server stops, the page says so and shows the last data it has. Start `web.py` again: the page goes on alone.
+
+Rules of the reasoning:
+
+- The panel reads the transcripts that Claude Code writes for each subagent: `~/.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl`, and its metadata `agent-<id>.meta.json`. `<project>` is the path of the project root, each character that is not a letter or a digit replaced by `-`. When `CLAUDE_CONFIG_DIR` is set, the folder is `$CLAUDE_CONFIG_DIR/projects/` instead of `~/.claude/projects/`. Start `web.py` with the same `CLAUDE_CONFIG_DIR` as Claude Code.
+- A transcript is a run of a task when its agent is `tdd-developer`, `tdd-reviewer` or `tdd-real-tester`, and the prompt of the agent names the task file `specs/<feature>/tasks/<task id>.md`. The skill `tdd-implement` gives this path to each agent. The run of an agent that got no task path is not shown.
+- A run is `finished` when the metadata of Claude Code says so. Until then, its tab shows a dot that pulses.
+- The reasoning is the text that Claude Code keeps. When the model gives no text of its reasoning (`thinkingDisplay: omitted` in the transcript), the panel shows only that the agent thought, and for how long. The messages and the tool calls of the agent are always shown.
+- A message is cut after 20,000 characters, a tool input or output after 6,000 characters.
+- `/api/transcript/<agent id>` gives only a run of this project. Any other id gets `404`.
+- The format of these files is not a public interface of Claude Code. It was read from Claude Code 2.1.333. A later version can change it: the panel then shows no run.
+
+Rules of the reasoning with Cursor:
+
+- The panel also reads the transcripts that Cursor writes for each subagent: `~/.cursor/projects/<project>/agent-transcripts/<conversation>/subagents/<id>.jsonl`. The transcript of the main agent is `<conversation>/<conversation>.jsonl`. `<project>` is the path of the project root, each `/` and `.` replaced by `-`, a run of `-` made one `-`, and the `-` at both ends removed. A folder of `~/.cursor/projects/` whose file `.workspace-trusted` names the project root is read too. When `CURSOR_CONFIG_DIR` is set, the folder is `$CURSOR_CONFIG_DIR/projects/` instead of `~/.cursor/projects/`.
+- A Cursor transcript does not name its agent. The agent comes from the call of the main agent that started it: the call whose prompt is in the first message of the subagent. A run whose call is not found is shown as `Agent`. A run of another agent than the three of the workflow is not shown.
+- A Cursor transcript keeps no output of the tool calls and no time. The panel shows the input of each tool call, no output and no time of each step. The tabs of a task follow the time of the last change of each transcript, oldest first. A run is `finished` when the last line of its transcript ends a turn.
+- The format of these files is not a public interface of Cursor. It was read from descriptions written by users of Cursor, not from Cursor itself, and it was not tried in Cursor. A version of Cursor that writes another format shows no run.
+
+Options:
+
+| Option | Does |
+|---|---|
+| `--root <folder>` | The project root. Default: the current folder. |
+| `--port <number>` | Default: `8765`. `0` takes a free port. A port that is taken is refused: `ERROR: cannot listen on ...`, exit code `1`. |
+| `--host <address>` | Default: `127.0.0.1`: only this machine sees the page. Another address, such as `0.0.0.0`, shows the page, the remarks and the paths of the project to every machine that can reach this one. |
+| `--open` | Opens the page in the browser. |
+
 ## Install the workflow in a project
 
 Run these commands from the root of your project. `A` is the path of this repository. Use `install_cursor.py` for Cursor.
@@ -172,6 +223,6 @@ Start the tool in the project. Accept the MCP server `tdd-progress` and the hook
 1. Write `/tdd-elaborate <what the feature does, and the command that runs the tests>`. Answer the questions, if any.
 2. Read `specs/<feature>/spec.md` and say that you approve it. The plan and the development follow with no other pause.
 3. To continue a feature in a later session, write `Continue the feature <feature>`.
-4. To see where every feature is, write `Show the progress`, or run `python3 mcp-servers/tdd-progress/progress.py status` in a terminal.
+4. To see where every feature is, write `Show the progress`, or run `python3 mcp-servers/tdd-progress/progress.py status` in a terminal. To follow it live in the browser, run `python3 mcp-servers/tdd-progress/web.py --open` (see `## Web view`).
 5. To fix a bug, write `/tdd-bugfix <the input, the result you get, the result you expect>`. A test that fails proves the bug first. Then the fix is developed, reviewed and really tested as the one task of the feature `fix-<name>`, with no spec to approve and no plan.
 6. In a git repository, nothing more to do: the feature gets its branch `feature/<feature>`, each done task is one commit, and the pull request is opened at the end (see `## Git`). The pull request needs the GitHub command line `gh`, signed in.
