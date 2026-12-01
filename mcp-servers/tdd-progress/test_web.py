@@ -34,11 +34,25 @@ PROMPT_TIME = "2026-11-30T23:22:38.500Z"  # 1796080958.5 seconds
 PROMPT = "Task file: specs/login/tasks/T1.md\nSpec: specs/login/spec.md\nTest command: run-tests"
 
 
+END = {"type": "turn_ended", "status": "success"}  # The last line of a Cursor transcript whose agent has finished.
+DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # No proxy between the test and the server.
+
+
 def line(kind, *content, time="2026-11-30T23:22:40Z", **fields):
     """One line of a transcript: a message of the agent (assistant) or of its tools (user)."""
     return {"type": kind, "isSidechain": True, "timestamp": time, **fields,
             "message": {"role": kind, "content": list(content)}}
-DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # No proxy between the test and the server.
+
+
+def said(role, *texts_and_blocks):
+    """One line of a Cursor transcript: no type, no time, no tool id."""
+    return {"role": role, "message": {"content": [{"type": "text", "text": item} if isinstance(item, str) else item
+                                                  for item in texts_and_blocks]}}
+
+
+def task_call(agent, prompt):
+    """The tool call of a main agent that starts a subagent."""
+    return {"type": "tool_use", "name": "Task", "input": {"subagent_type": agent, "description": "x", "prompt": prompt}}
 
 
 def get(url):
@@ -55,7 +69,10 @@ class Base(unittest.TestCase):
         config = tempfile.TemporaryDirectory()  # The Claude Code folder of the tests: it holds the transcripts.
         self.addCleanup(config.cleanup)
         self.config = Path(config.name)
-        environment = patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config.name})
+        cursor = tempfile.TemporaryDirectory()  # The Cursor folder of the tests.
+        self.addCleanup(cursor.cleanup)
+        self.cursor = Path(cursor.name)
+        environment = patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config.name, "CURSOR_CONFIG_DIR": cursor.name})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -87,6 +104,21 @@ class Base(unittest.TestCase):
         first = {"type": "user", "isSidechain": True, "agentId": agent_id, "timestamp": started,
                  "message": {"role": "user", "content": prompt}}
         (place / f"agent-{agent_id}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in [first, *lines]))
+
+    def cursor_transcripts(self, calls, subagents, folder=None):
+        """Write a Cursor conversation: the transcript of the main agent, which makes the calls, and of its subagents.
+
+        `<cursor>/projects/<project>/agent-transcripts/<id>/<id>.jsonl` and `.../<id>/subagents/<subagent id>.jsonl`.
+        The subagents are written in order, each one a second after the one before.
+        """
+        folder = folder or re.sub(r"-+", "-", re.sub(r"[/.]", "-", str(self.root))).strip("-")
+        place = self.cursor / "projects" / folder / "agent-transcripts" / "c1"
+        (place / "subagents").mkdir(parents=True)
+        (place / "c1.jsonl").write_text("".join(json.dumps(said("assistant", call)) + "\n" for call in calls))
+        for second, (subagent_id, lines) in enumerate(subagents.items()):
+            path = place / "subagents" / f"{subagent_id}.jsonl"
+            path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+            os.utime(path, (1796080000 + second, 1796080000 + second))
 
 
 class SnapshotTest(Base):
@@ -285,6 +317,40 @@ class ReasoningTest(Base):
         for agent_id in ("a1", "a9", "../a2", ""):
             self.assertIsNone(self.view.transcript(agent_id))
         self.assertEqual([step["kind"] for step in self.view.transcript("a2")["steps"]], ["prompt"])
+
+    def test_a_cursor_subagent_is_a_run_named_by_the_call_of_its_main_agent(self):
+        reviewer = PROMPT + "\nFiles changed: src/login.py"
+        self.cursor_transcripts(
+            [task_call("tdd-developer", PROMPT), task_call("tdd-reviewer", reviewer),
+             task_call("explore", "Look at specs/login/tasks/T2.md")],
+            {"b2": [said("user", PROMPT), said("assistant", "Task: T1"), END],
+             "a1": [said("user", f"<user_query>\n{reviewer}\n</user_query>"), said("assistant", "REJECTED")],
+             "c3": [said("user", "Look at specs/login/tasks/T2.md"), END],
+             "d4": [said("user", "Task file: specs/login/tasks/T3.md"), END]})
+        self.assertEqual(self.runs("T1"), [("b2", "tdd-developer", True), ("a1", "tdd-reviewer", False)])
+        self.assertEqual(self.runs("T2"), [])
+        self.assertEqual(self.runs("T3"), [("d4", None, True)])
+
+    def test_a_cursor_project_is_found_by_the_workspace_file_of_its_folder(self):
+        self.cursor_transcripts([task_call("tdd-developer", PROMPT)], {"a1": [said("user", PROMPT)]}, folder="any-name")
+        self.assertEqual(self.runs(), [])
+        (self.cursor / "projects" / "any-name" / ".workspace-trusted").write_text(json.dumps({"workspacePath": str(self.root)}))
+        self.assertEqual(self.runs(), [("a1", "tdd-developer", False)])
+
+    def test_the_transcript_of_a_cursor_run_gives_what_the_agent_said_and_did(self):
+        self.cursor_transcripts([task_call("tdd-real-tester", PROMPT)], {"a1": [
+            said("user", f"<user_query>\n{PROMPT}\n</user_query>"),
+            said("assistant", "I run the program.", {"type": "tool_use", "name": "Shell", "input": {"command": "./login ''"}}),
+            said("assistant", "PASSED"), END]})
+        run = self.view.transcript("a1")
+        self.assertEqual({key: run[key] for key in ("agent", "feature", "task", "finished", "source")},
+                         {"agent": "tdd-real-tester", "feature": "login", "task": "T1", "finished": True, "source": "cursor"})
+        self.assertEqual([(step["kind"], step.get("text") or step.get("summary"), step["time"]) for step in run["steps"]],
+                         [("prompt", PROMPT, None), ("text", "I run the program.", None), ("tool", "./login ''", None),
+                          ("text", "PASSED", None)])
+        self.assertIsNone(run["steps"][2]["result"])
+        self.transcript("c1", "tdd-developer", PROMPT)
+        self.assertEqual(self.view.transcript("c1")["source"], "claude")
 
     def test_the_folder_of_claude_code_is_in_the_home_folder_by_default(self):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
