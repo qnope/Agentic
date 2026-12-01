@@ -17,7 +17,7 @@ You write the task files and create the progress file. You write no code and no 
    - If a task is above 60 minutes (the time the human partner would need to write its tests and its code by hand): split it into tasks that each give a feature that works from end to end. A later task depends on the earlier one.
    - If one behavior alone is above 60 minutes: write no file. Name the behavior, say that a task is 60 minutes at most, ask the human partner to split the behavior in the spec, and stop.
 3. Check the split:
-   - Never make one task per behavior. Why: the developer already does one Red-Green-Refactor cycle per behavior inside the task.
+   - Never make one task per behavior. Why: each task gets its own review and real test, and the developer writes the tests of all the behaviors of a task in one pass.
    - Every behavior of the spec (`B1`, `B2`, ...) is in exactly one task.
    - Task ids are `T1`, `T2`, ... in the order of development.
 4. Write one file per task, `specs/<feature>/tasks/<id>.md`, in exactly the format of the section "Task file".
