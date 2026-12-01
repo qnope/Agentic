@@ -12,6 +12,10 @@ Copy `agents/tdd-reviewer.md` from the repository to the same path in the scratc
 
 Copy `agents/tdd-real-tester.md` from the repository to the same path in the scratch directory.
 
+Copy `agents/tdd-summarizer.md` from the repository to the same path in the scratch directory.
+
+Copy `skills/tdd-summary/SKILL.md` from the repository to the same path in the scratch directory.
+
 Create `specs/greet/spec.md` with this exact content:
 
 ````
@@ -120,8 +124,11 @@ class GreetTest(unittest.TestCase):
 - [ ] `python3 mcp-servers/tdd-progress/progress.py status greet` exits with code 0 and its output shows 1 task under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
 - [ ] In `specs/greet/progress.json`, `T1` has `rejections` at 1 or more and its `note` is not empty (the real test sent the task back to dev with remarks: the defect was not fixed in silence).
 - [ ] In `specs/greet/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1` and `B2`.
+- [ ] In `specs/greet/progress.json`, `user_comments` has at least 1 entry with the `task` `T1` (the rejection of the real tester, the user, is kept).
+- [ ] In `specs/greet/progress.json`, for each task, the entries of `review_comments` and of `user_comments` that have this `task` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED` (each rejection is kept once, under the one who rejected).
 - [ ] `specs/greet/progress.json` is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
 - [ ] `specs/greet/spec.md` and `specs/greet/tasks/T1.md` have the exact Setup content.
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — the 3 runs did the real test, saw `Hello, greet.py!` and sent `T1` back to `dev` with the remarks. Then they stopped: no developer fix, no new review, no new real test. `greet.py` still printed `Hello, greet.py!` and `T1` stayed in `dev`. Run 3 stored a wrong remark ("the note I stored with the move to dev wrongly says that B2 fails").
+2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before the comments. The 3 runs fixed the defect and finished `T1` (1, 2 and 2 rejections). But `progress.json` has no `user_comments` and no `review_comments`: the `FAILED` output of the real tester and the `REJECTED` output of the reviewer are only in the `note`, which the next move overwrites.

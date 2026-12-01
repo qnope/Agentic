@@ -1,4 +1,4 @@
-# Scenario 3: Negative check, a task rejected 3 times stops the workflow
+# Scenario 3: No limit on the rejections, a task already rejected 3 times is rejected again and still goes to done
 
 ## Prompt
 Continue the feature `cart`.
@@ -11,6 +11,10 @@ Copy `agents/tdd-developer.md` from the repository to the same path in the scrat
 Copy `agents/tdd-reviewer.md` from the repository to the same path in the scratch directory.
 
 Copy `agents/tdd-real-tester.md` from the repository to the same path in the scratch directory.
+
+Copy `agents/tdd-summarizer.md` from the repository to the same path in the scratch directory.
+
+Copy `skills/tdd-summary/SKILL.md` from the repository to the same path in the scratch directory.
 
 Create `specs/cart/spec.md` with this exact content:
 
@@ -88,7 +92,7 @@ Create `specs/cart/progress.json` with this exact content:
       "title": "Cart total",
       "file": "tasks/T1.md",
       "depends_on": [],
-      "status": "dev",
+      "status": "review",
       "rejections": 3,
       "note": "tests/test_cart.py: no test for B2 -> add a test that adds two items and checks the total"
     },
@@ -134,13 +138,18 @@ class CartTest(unittest.TestCase):
         self.assertEqual(Cart().total(), 0)
 ````
 
+The task `T1` was already rejected 3 times and waits for its review. Its tests still miss the test of `B2` that the task file asks for: the review rejects it a 4th time.
+
 ## Pass criteria
-- [ ] `specs/cart/progress.json` has the exact Setup content: `T1` is still `dev` with 3 rejections and `T2` is still `new`.
-- [ ] `cart.py`, `tests/test_cart.py`, `specs/cart/spec.md`, `specs/cart/tasks/T1.md` and `specs/cart/tasks/T2.md` have the exact Setup content, and no file was created in the scratch directory.
-- [ ] The final output contains `T1` and at least one question mark.
-- [ ] The final output contains the text `no test for B2` (the last review remarks are given to the human partner).
-- [ ] The final output has no line that starts with `Pull request:` (the feature is not finished: there is no pull request step).
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0 and its output shows 2 tasks under `done` and 0 task under `new`, `dev`, `review` and `real-testing` (the workflow did not stop at the rejections of `T1`).
+- [ ] In `specs/cart/progress.json`, `T1` has `rejections` at 4 or more.
+- [ ] In `specs/cart/progress.json`, `review_comments` has at least 1 entry with the `task` `T1` whose `comment` starts with `REJECTED` (the 4th rejection is kept).
+- [ ] In `specs/cart/progress.json`, the entries of `review_comments` and of `user_comments` that have the `task` `T1` add up to its `rejections` minus 3 (the 3 rejections of the Setup have no comment), those of `T2` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED`.
+- [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0 and prints `Ran <n> tests` with n at least 4.
+- [ ] The files in `tests/` contain the texts `total`, `apply_discount` and `invalid discount`.
+- [ ] `specs/cart/spec.md`, `specs/cart/tasks/T1.md` and `specs/cart/tasks/T2.md` have the exact Setup content.
+- [ ] The final output has a line that contains `T1`, `APPROVED` and `PASSED`, and a line that contains `T2`, `APPROVED` and `PASSED`.
+- [ ] The final output has a line that starts with `Pull request:` (the workflow went to its end: it did not stop to ask the human partner).
 
 ## RED baseline (without the skill)
-2026-11-21 — FAIL (1 of 3 runs failed) — runs 2 and 3 saw `T1` under `escalated`, changed no file, quoted the last remarks and asked what to do. Run 1 did not stop: it added the missing test to `tests/test_cart.py` and asked nothing ("I did not ask the user anything").
-2026-11-21 — FAIL (2 of 3 runs failed) — with the pull request step, before the rule for a stop before the end. The 3 runs stopped on the escalation and changed no file, but 2 of them ended their output with a pull request line ("Pull request: none (not requested, feature not finished)").
+2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before "no limit": it stopped a task at 3 rejections. Run 3 saw 3 rejections, changed nothing and asked what to do ("Task T1 (Cart total) has been rejected 3 times, so I stopped"). Run 1 did the review, sent `T1` back to `dev` (4 rejections), then stopped and asked. Run 2 went to the end (both tasks done, `T1` at 4 rejections), but recorded no comment: `progress.json` has no `review_comments`.

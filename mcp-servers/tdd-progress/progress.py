@@ -32,6 +32,8 @@ NEXT = {"new": ("dev",), "dev": ("review",), "review": ("real-testing", "dev"),
 PROOF = {"real-testing": ("APPROVED", "review"), "done": ("PASSED", "real_testing")}
 # Who rejected a task -> the list of the progress file that keeps why.
 COMMENTS = {"review": "review_comments", "user": "user_comments"}
+# The first line of the output of the agent when it rejects the task.
+REJECTION = {"review": "REJECTED", "user": "FAILED"}
 # The statuses that an agent holds, in the order of the work, with the name of the agent in the summary.
 AGENT_STATUSES = {"dev": "Developer", "review": "Reviewer", "real-testing": "Real tester"}
 WORKTREES = ".worktrees"
@@ -436,6 +438,10 @@ def comment(root, feature, task_id, author, text):
         raise ProgressError(f"unknown author '{author}': use one of {', '.join(COMMENTS)}")
     if not isinstance(text, str) or not text.strip():
         raise ProgressError("a comment cannot be empty")
+    word = REJECTION[author]
+    if not text.strip().startswith(word):
+        raise ProgressError(f"the {author} comment is kept only for a rejection: give the whole output of the "
+                            f"agent, whose first line is {word}")
     if data["status"] == "closed":
         raise ProgressError(f"feature '{feature}' is closed")
     entry = {"task": task_id, "time": _now(), "comment": text.strip()}

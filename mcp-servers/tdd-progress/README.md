@@ -58,7 +58,7 @@ specs/<feature>/
 - `real-testing -> done` needs the real tester output as note: its first line is `PASSED`. It is kept in the field `real_testing` of the task. The move then runs `test_command` from the project root. It is refused while the command fails.
 - `review -> dev` and `real-testing -> dev` need a note (the remarks). It is kept in the field `note` of the task and adds 1 to `rejections`. There is no limit: a task can be rejected any number of times.
 - Each move adds its status and its time (UTC, to the second) to the field `history` of the task. A refused move adds nothing.
-- Why a task was rejected is kept in two lists of the file. `review_comments`: what the reviewer said when it rejected a task. `user_comments`: what the user said when it rejected a task; the user is the real tester, which uses the product as a real user. Each entry has the task, the time and the comment. The workflow adds an entry at each rejection, with `progress_review_comment` or `progress_user_comment`. A comment is refused when it is empty, when the task is unknown and when the feature is closed.
+- Why a task was rejected is kept in two lists of the file. `review_comments`: what the reviewer said when it rejected a task. `user_comments`: what the user said when it rejected a task; the user is the real tester, which uses the product as a real user. Each entry has the task, the time and the comment. The workflow adds an entry at each rejection, with `progress_review_comment` or `progress_user_comment`. A comment is refused when it is empty, when it is not a rejection (the first line of a review comment is `REJECTED`, the first line of a user comment is `FAILED`), when the task is unknown and when the feature is closed.
 - `create` refuses a duplicate id, an unknown dependency, a dependency cycle, and a feature that has already started.
 - `verify` looks at every feature that is `open` and has at least one task out of `new`. It fails while a task is not `done` or the test command fails. When both checks pass, the feature becomes `closed`.
 
@@ -133,8 +133,8 @@ Same operations, same rules, no dependency. The stop hook `hooks/tdd_gate.py` ru
 python3 mcp-servers/tdd-progress/progress.py create <feature> --test-command "<command>" --tasks tasks.json
 python3 mcp-servers/tdd-progress/progress.py next <feature>
 python3 mcp-servers/tdd-progress/progress.py update <feature> <task> <dev|review|real-testing|done> [--note "<agent output>"]
-python3 mcp-servers/tdd-progress/progress.py review-comment <feature> <task> "<reviewer output>"
-python3 mcp-servers/tdd-progress/progress.py user-comment <feature> <task> "<real tester output>"
+python3 mcp-servers/tdd-progress/progress.py review-comment <feature> <task> "<REJECTED output of the reviewer>"
+python3 mcp-servers/tdd-progress/progress.py user-comment <feature> <task> "<FAILED output of the real tester>"
 python3 mcp-servers/tdd-progress/progress.py summary <feature>
 python3 mcp-servers/tdd-progress/progress.py status [<feature>] [--json]
 python3 mcp-servers/tdd-progress/progress.py verify

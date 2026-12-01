@@ -318,6 +318,13 @@ class CommentTest(Base):
         self.refused("closed", self.comment, "T1", "user", FAILED)
         self.assertEqual((self.stored()["review_comments"], self.stored()["user_comments"]), ([], []))
 
+    def test_refuses_a_comment_that_is_not_a_rejection(self):
+        self.create(tasks=TASKS[:1])
+        self.refused("first line is REJECTED", self.comment, "T1", "review", "APPROVED\n- test_a\n- test_b")
+        self.refused("first line is FAILED", self.comment, "T1", "user", "PASSED\n- B1: ran it -> ok")
+        self.refused("first line is REJECTED", self.comment, "T1", "review", FAILED)
+        self.assertEqual((self.stored()["review_comments"], self.stored()["user_comments"]), ([], []))
+
 
 class SummaryTest(Base):
     def run_feature(self):

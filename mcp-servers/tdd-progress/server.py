@@ -104,7 +104,7 @@ def progress_review_comment(feature: str, task_id: str, comment: str) -> dict:
 
     Call it at each rejection by the reviewer, before the move back to dev. The comment goes in the
     list review_comments of the progress file, with the task and the time. Refused: an empty comment,
-    an unknown task, a closed feature.
+    a comment whose first line is not REJECTED, an unknown task, a closed feature.
     """
     return call(progress.comment, feature, task_id, "review", comment)
 
@@ -115,7 +115,8 @@ def progress_user_comment(feature: str, task_id: str, comment: str) -> dict:
 
     The real tester uses the product as a real user. Call it at each rejection by the real tester,
     before the move back to dev. The comment goes in the list user_comments of the progress file,
-    with the task and the time. Refused: an empty comment, an unknown task, a closed feature.
+    with the task and the time. Refused: an empty comment, a comment whose first line is not FAILED,
+    an unknown task, a closed feature.
     """
     return call(progress.comment, feature, task_id, "user", comment)
 
