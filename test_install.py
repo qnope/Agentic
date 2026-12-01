@@ -159,6 +159,25 @@ class ClaudeTest(Base):
         for part in ("skill/build", "skill/plan", "agent/worker", "hook/gate", "workflow/loop", "mcp-server/tracker"):
             self.assertIn(part, out.split())
         self.assertNotIn("hook/test_gate", out)
+        self.assertIn("--all", out.split())
+
+    def test_all_installs_every_part_of_the_repository(self):
+        code, out, _ = self.install("claude", "--all")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.files(), [
+            ".claude/agents/other.md", ".claude/agents/worker.md", ".claude/settings.json",
+            ".claude/skills/build/SKILL.md", ".claude/skills/plan/SKILL.md", ".claude/skills/plan/Steps.md",
+            ".gitignore", ".mcp.json", "hooks/gate.py", "mcp-servers/tracker/requirements.txt",
+            "mcp-servers/tracker/server.py", "mcp-servers/tracker/tool.py",
+        ])
+        self.assertIn("created mcp-servers/tracker/.venv", out)
+        self.assertFalse((self.project / "workflows").exists())
+
+    def test_kind_alone_installs_every_part_of_this_kind(self):
+        self.assertEqual(self.install("claude", "agent", "hooks/")[0], 0)
+        self.assertEqual(self.files(), [
+            ".claude/agents/other.md", ".claude/agents/worker.md", ".claude/settings.json", ".gitignore",
+            "hooks/gate.py"])
 
     def test_skill_and_agent_of_the_claude_folder_of_the_repository(self):
         for path in (".claude/skills/make/SKILL.md", ".claude/agents/runner.md"):
