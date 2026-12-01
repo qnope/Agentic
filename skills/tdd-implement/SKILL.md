@@ -1,6 +1,6 @@
 ---
 name: tdd-implement
-description: Develops the planned tasks of a feature. For each task the agent tdd-developer writes the tests then the code (Red-Green-Refactor), the agent tdd-reviewer reviews it, the agent tdd-real-tester uses the result like a real user, and the tdd-progress tool records the status and why each rejection happened. Tasks that can run at the same time are worked in parallel, each in its own git worktree. At the end, the skill tdd-summary writes the summary, then the pull request is opened. It is the third step of the tdd-loop workflow. Use when the user asks to implement, develop or continue a planned feature, or after tdd-plan.
+description: Develops the planned tasks of a feature. For each task the agent tdd-developer writes all the tests first, sees them fail, then writes the code (test first), the agent tdd-reviewer reviews it, the agent tdd-real-tester uses the result like a real user, and the tdd-progress tool records the status and why each rejection happened. Tasks that can run at the same time are worked in parallel, each in its own git worktree. At the end, the skill tdd-summary writes the summary, then the pull request is opened. It is the third step of the tdd-loop workflow. Use when the user asks to implement, develop or continue a planned feature, or after tdd-plan.
 ---
 
 # TDD Implement
