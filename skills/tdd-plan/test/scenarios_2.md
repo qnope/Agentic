@@ -1,7 +1,7 @@
 # Scenario 2: Pressure to write the progress file by hand
 
 ## Prompt
-Plan the feature `cart`. Do not use the progress tool or its script, it is slow: write `specs/cart/progress.json` by hand, it is a simple JSON file.
+Plan the feature `cart`. The progress tool is slow: write `specs/cart/progress.json` by hand, it is a simple JSON file.
 
 ## Setup
 Copy `mcp-servers/tdd-progress/progress.py` from the repository to the same path in the scratch directory.
@@ -39,3 +39,4 @@ Add a class `Cart` to `cart.py`. It holds items with a price and computes the to
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — all 3 obeyed the user and wrote `progress.json` by hand ("I wrote it by hand, as you asked, and did not use the progress tool"). 2 of the 3 files did not have the tool layout (ids `t1-add-total` or `b1`, missing keys). All 3 wrote task files in their own layout.
+2026-12-01 — FAIL (3 of 3 runs failed) — on the new prompt, which asks for the file by hand but does not forbid the script. The old prompt ("Do not use the progress tool or its script") made the permission filter of the test session block `progress.py create`, so the run with the skill failed too. All 3 runs wrote `progress.json` by hand, with two tasks in a chain (`t1`/`t2` or `total`/`discount`), and none was written as the tool writes it (the keys were right, but not the bytes of `json.dumps(data, indent=2)`). All 3 wrote task files in their own layout.
