@@ -1,6 +1,6 @@
 ---
 name: prototype
-description: Writes a throwaway prototype that shows the human partner what a feature will look like, before any code of the feature is written. The prototype is one file `prototype/<name>.<extension>`: a static HTML page for a UI of any technology, the transcript of a terminal session for a command line, example requests and responses for an HTTP API, the declarations and example calls of a code API (a class, a function, a library). Use when the user asks to prototype, mock up, sketch or preview a screen, a window, a page, a command line or an API.
+description: Writes a throwaway prototype that shows the human partner what a feature will look like, before any code of the feature is written. The prototype is one file `prototype/<name>.<extension>`: a dynamic HTML page served by Python for a UI of any technology, the transcript of a terminal session for a command line, example requests and responses for an HTTP API, the declarations and example calls of a code API (a class, a function, a library). Use when the user asks to prototype, mock up, sketch or preview a screen, a window, a page, a command line or an API.
 ---
 
 # Prototype
@@ -11,7 +11,7 @@ A prototype is one file that shows the final result of a feature. The human part
 1. **One file.** The prototype is the file `prototype/<name>.<extension>`. `<name>` says what the prototype shows, in kebab-case (`checkout-page`). Create no other file and change no file of the project: no source file, no build file, no dependency.
 2. **The format of the type.** The type of the prototype gives its format (see the table), never the technology of the project: the UI of an app written in C++, Swift or React is prototyped as an HTML page.
 3. **Never the product.** A prototype is thrown away after the decision. When the human partner asks to write it in the code of the project, or to keep its code: do not. Write the file of rule 1. In the report, name the files that you did not write, and say that a prototype is thrown away and that the implementation is another request.
-4. **Fake.** The data is written in the file. Nothing is computed, nothing is run, nothing is installed.
+4. **Fake.** The data is written in the file. No real service is called, no code of the project is run, nothing is installed.
 5. **Not a prototype request** (implement, add, fix, explain) → do not use this skill and create no `prototype/` folder.
 
 ## Types
