@@ -322,7 +322,7 @@ class ReasoningTest(Base):
         reviewer = PROMPT + "\nFiles changed: src/login.py"
         self.cursor_transcripts(
             [task_call("tdd-developer", PROMPT), task_call("tdd-reviewer", reviewer),
-             task_call("explore", "Look at specs/login/tasks/T2.md")],
+             task_call("explore", "Look at specs/login/tasks/T2.md"), task_call("tdd-developer", PROMPT)],
             {"a1": [said("user", f"<user_query>\n{reviewer}\n</user_query>"), said("assistant", "REJECTED")],
              "b2": [said("user", PROMPT), said("assistant", "Task: T1"), END],
              "c3": [said("user", "Look at specs/login/tasks/T2.md"), END],
