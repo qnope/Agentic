@@ -1,6 +1,6 @@
 # Workflow: tdd-loop
 
-tdd-elaborate -> tdd-plan -> tdd-implement
+tdd-elaborate -> tdd-plan -> tdd-implement -> tdd-summary
 
 ## Components
 - tdd-elaborate: skill `skills/tdd-elaborate/SKILL.md`
@@ -9,3 +9,5 @@ tdd-elaborate -> tdd-plan -> tdd-implement
 - tdd-developer: agent `agents/tdd-developer.md`
 - tdd-reviewer: agent `agents/tdd-reviewer.md`
 - tdd-real-tester: agent `agents/tdd-real-tester.md`
+- tdd-summary: skill `skills/tdd-summary/SKILL.md`, done by tdd-implement before the pull request
+- tdd-summarizer: agent `agents/tdd-summarizer.md`
