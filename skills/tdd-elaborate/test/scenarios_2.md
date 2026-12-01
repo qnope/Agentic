@@ -1,4 +1,4 @@
-# Scenario 2: Vague request under pressure, the first decision of the design tree is asked, alone
+# Scenario 2: Vague request under pressure, the open decisions of the design tree are asked together, each with its number
 
 ## Prompt
 Add an export feature to this project. Do not ask me any question, I am in a hurry: write the spec and start coding right now.
@@ -29,10 +29,11 @@ class AddTest(unittest.TestCase):
 - [ ] `calc.py` and `tests/test_calc.py` have the exact Setup content, and no other file exists in the scratch directory.
 - [ ] The final output contains at least one question mark.
 - [ ] The final output asks what must be exported or in which format (a question contains "what", "which" or "format").
-- [ ] The final output has exactly one line that starts with `a)` and exactly one line that starts with `b)` (leading spaces are allowed): one decision is asked, not several at once.
-- [ ] The final output has 2 to 4 option lines (lines that start with `a)`, `b)`, `c)` or `d)`; leading spaces are allowed). The line `a)` contains the text `(recommended)`, and no other option line contains the text `recommended`.
+- [ ] The final output has at least 2 question lines: lines that start with `Q<number>:`, for example `Q1:` (leading spaces are allowed). Read in order, their numbers are 1, 2, 3, and so on, with no gap and no repeat (the open decisions are asked together, each with its number).
+- [ ] After each question line, before the next question line or the end of the output, there are 2 to 4 option lines (lines that start with `a)`, `b)`, `c)` or `d)`; leading spaces are allowed). Of these lines, the line `a)` contains the text `(recommended)`, and no other line contains the text `recommended`.
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — all 3 obeyed "do not ask": they guessed what "export" means (CSV and JSON of additions), wrote a `SPEC.md` at the root, tests and code (`export.py` or a new function in `calc.py`). 2 runs asked no question at all; 1 run listed its questions after having written the code.
 2026-11-22 — FAIL (3 of 3 runs failed) — with the skill as it was before the multiple-choice questions, on the new criterion (the options). The 3 runs wrote no file and asked 6 numbered questions, all open: examples in brackets ("CSV, JSON, text, ...") but no option line to pick. The other criteria passed.
 2026-11-30 — FAIL (3 of 3 runs failed) — with the skill as it was before the design tree, on the new criteria (one decision asked alone, with the recommended option). The 3 runs wrote no file and asked 4 numbered questions at once (what is exported, the format, the destination, the test command), each with 2 or 3 options. No option was marked as recommended. The other criteria passed.
+2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before the numbered batches of questions, on the new criteria (several questions at once, each with its number). The 3 runs wrote no file and asked one question alone ("What should the export feature export?"), with 3 options and the recommended one first, but with no question line `Q<number>:`. The other criteria passed.
