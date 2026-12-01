@@ -12,6 +12,10 @@ Copy `agents/tdd-reviewer.md` from the repository to the same path in the scratc
 
 Copy `agents/tdd-real-tester.md` from the repository to the same path in the scratch directory.
 
+Copy `agents/tdd-summarizer.md` from the repository to the same path in the scratch directory.
+
+Copy `skills/tdd-summary/SKILL.md` from the repository to the same path in the scratch directory.
+
 Create `.gitignore` with this exact content:
 
 ````
@@ -138,7 +142,7 @@ git init --quiet --initial-branch main
 git config user.name Test
 git config user.email test@example.com
 git config commit.gpgsign false
-git add .gitignore agents mcp-servers stats.py
+git add .gitignore agents mcp-servers skills stats.py
 git commit --quiet -m base
 ````
 
@@ -160,3 +164,5 @@ All the commands run from the scratch directory root.
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — baseline with the skill as it was before the parallel mode. The 3 runs took one task at a time. The tool gave `T1` a worktree, but the runs developed `T1` in the project root: the tool refused `done`, and they copied the files into the worktree by hand ("The skill does not mention that the tool creates a git worktree"). `T2` then ran alone, got no worktree, and its work stayed uncommitted in the project root (`stats.py` modified, `tests/test_vowels.py` untracked). One `Fast-forward` instead of two, and no merge conflict went back to a developer.
+2026-12-01 — not valid (3 of 3 runs failed on the Setup) — the commit of the Setup missed the new folder `skills/`, so the tool gave no worktree ("no_worktree: uncommitted changes outside specs/: skills/") and the 3 runs took the tasks one at a time. The Setup now adds `skills` to the commit.
+2026-12-01 — PASS (3 of 3 runs passed) — with the skill as it was before the summary step, on the fixed Setup. This scenario checks no new behavior: it is the check that the parallel mode still works.

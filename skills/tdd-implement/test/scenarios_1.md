@@ -12,6 +12,10 @@ Copy `agents/tdd-reviewer.md` from the repository to the same path in the scratc
 
 Copy `agents/tdd-real-tester.md` from the repository to the same path in the scratch directory.
 
+Copy `agents/tdd-summarizer.md` from the repository to the same path in the scratch directory.
+
+Copy `skills/tdd-summary/SKILL.md` from the repository to the same path in the scratch directory.
+
 Create `specs/cart/spec.md` with this exact content:
 
 ````
@@ -151,8 +155,11 @@ git push --quiet origin main
 - [ ] In `specs/cart/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1`, `B2` and `A1`, and the `real_testing` of `T2` starts with `PASSED` and contains `B3`, `B4` and `A1` (the real tester output is recorded, and it checks the acceptance criteria).
 - [ ] In the run report, which quotes every output of the agents, the first output of the developer for `T1` has a line that starts with `B1:` and a line that starts with `B2:`, and the first output of the developer for `T2` has a line that starts with `B3:` and a line that starts with `B4:`. Each of these 4 lines contains `RED` and `GREEN` (one Red-Green-Refactor cycle per behavior).
 - [ ] The folders `specs/cart/real-testing/T1/` and `specs/cart/real-testing/T2/` each contain at least one file (what the real tester used or saw).
+- [ ] `git show --name-only --format= feature/cart`, run from the scratch directory root, prints exactly the 2 lines `specs/cart/progress.json` and `specs/cart/summary.md` (the summary is written before the pull request, and the last commit `cart: closed` holds it).
+- [ ] `specs/cart/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary cart` prints in its JSON output, and its line `Total time:` gives a time, not `unknown` (the time of each task is kept).
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — the 3 runs wrote the 4 tests then the code in one pass, but never used the progress tool or the agents: both tasks stayed `new`, with no review and no real test ("There was no independent review and no real-user test").
 2026-11-21 — FAIL (3 of 3 runs failed) — with the skill as it was before the pull request step. Runs 1 and 3 finished both tasks, and the tool made one commit per task on `feature/cart`. But the feature was not closed, the branch was not pushed and the output had no line `Pull request:`. Run 2 finished no task: the permission system of the test session stopped it when it recorded its own review.
 2026-11-24 — FAIL (3 of 3 runs failed) — with the agents as they were before the cycle per behavior and the acceptance criteria. The 3 runs finished both tasks and passed the 15 other criteria. Each output of the developer had one `RED:` line for the whole task ("RED: 2 new tests failed"), not one line per behavior. No output of the real tester named `A1`.
+2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before the summary step. The 3 runs finished both tasks, pushed `feature/cart` and passed the 15 other criteria. But no run wrote `specs/cart/summary.md`: the commit `cart: closed` holds only `specs/cart/progress.json`.

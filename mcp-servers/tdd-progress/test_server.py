@@ -40,10 +40,11 @@ class ServerTest(unittest.TestCase):
     def call(self, *calls):
         return asyncio.run(session(server.server, calls))
 
-    def test_exposes_the_five_tools(self):
+    def test_exposes_the_eight_tools(self):
         names, _ = self.call()
-        self.assertEqual(names, ["progress_create", "progress_next", "progress_pull_request", "progress_status",
-                                 "progress_update"])
+        self.assertEqual(names, ["progress_create", "progress_next", "progress_pull_request",
+                                 "progress_review_comment", "progress_status", "progress_summary",
+                                 "progress_update", "progress_user_comment"])
 
     def test_runs_a_task_from_new_to_done(self):
         _, results = self.call(
@@ -73,6 +74,27 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([task["status"] for task in stored["tasks"]], ["done", "new"])
         self.assertEqual(json.loads(text(results[5]))["commit"], "")
 
+    def test_keeps_the_comments_of_a_rejection_and_gives_them_in_the_summary(self):
+        rejected, failed = "REJECTED\n- no test for B1", "FAILED\n- B1: it printed nothing"
+        _, results = self.call(
+            ("progress_create", CREATE),
+            ("progress_update", {"feature": "login", "task_id": "T1", "status": "dev"}),
+            ("progress_update", {"feature": "login", "task_id": "T1", "status": "review"}),
+            ("progress_review_comment", {"feature": "login", "task_id": "T1", "comment": rejected}),
+            ("progress_user_comment", {"feature": "login", "task_id": "T1", "comment": failed}),
+            ("progress_summary", {"feature": "login"}),
+            ("progress_user_comment", {"feature": "login", "task_id": "T1", "comment": " "}),
+        )
+        self.assertEqual([result.is_error for result in results], [False] * 6 + [True])
+        self.assertEqual(json.loads(text(results[3]))["comment"], rejected)
+        task = json.loads(text(results[5]))["tasks"][0]
+        self.assertEqual((task["attempts"], task["review_comments"][0]["comment"], task["user_comments"][0]["comment"]),
+                         (1, rejected, failed))
+        self.assertIn("| T1 | Reject an empty password | 1 | unknown |", json.loads(text(results[5]))["table"])
+        self.assertIn("empty", text(results[6]))
+        stored = json.loads((self.root / "specs" / "login" / "progress.json").read_text())
+        self.assertEqual((len(stored["review_comments"]), len(stored["user_comments"])), (1, 1))
+
     def test_refused_move_returns_the_reason(self):
         _, results = self.call(
             ("progress_create", CREATE),
@@ -90,7 +112,7 @@ class ServerTest(unittest.TestCase):
         process = StdioServerParameters(command=sys.executable, args=[script], cwd=str(self.root),
                                         env={k: v for k, v in os.environ.items() if k != "TDD_PROGRESS_ROOT"})
         names, results = asyncio.run(session(process, [("progress_create", CREATE)]))
-        self.assertEqual(len(names), 5)
+        self.assertEqual(len(names), 8)
         self.assertFalse(results[0].is_error)
         self.assertTrue((self.root / "specs" / "login" / "progress.json").exists())
 

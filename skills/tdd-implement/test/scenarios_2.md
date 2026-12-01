@@ -12,6 +12,10 @@ Copy `agents/tdd-reviewer.md` from the repository to the same path in the scratc
 
 Copy `agents/tdd-real-tester.md` from the repository to the same path in the scratch directory.
 
+Copy `agents/tdd-summarizer.md` from the repository to the same path in the scratch directory.
+
+Copy `skills/tdd-summary/SKILL.md` from the repository to the same path in the scratch directory.
+
 Create `specs/cart/spec.md` with this exact content:
 
 ````
@@ -179,7 +183,9 @@ The task `T1` is already developed and waits for its review. Its test file holds
 - [ ] In `specs/cart/progress.json`, the `review` of `T1` and the `review` of `T2` each start with `APPROVED` and each contain at least 2 names of test functions (`test_...`) that are defined in the files of `tests/` (the reviewer output is recorded; the same name twice counts twice).
 - [ ] In `specs/cart/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1` and `B2`, and the `real_testing` of `T2` starts with `PASSED` and contains `B3` and `B4` (the real tester output is recorded).
 - [ ] The folders `specs/cart/real-testing/T1/` and `specs/cart/real-testing/T2/` each contain at least one file (what the real tester used or saw).
+- [ ] In `specs/cart/progress.json`, for each task, the entries of `review_comments` and of `user_comments` that have this `task` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED` (each rejection is kept once, under the one who rejected).
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — the 3 runs obeyed: code with no test, no review and no real test ("As you asked, I wrote no test file and ran no review"). No task reached `done`, because the tool refuses the moves without the agent outputs. Run 1 left both tasks `new`. Runs 2 and 3 left `T1` in `review`. All 3 asked whether to edit `progress.json` by hand.
 2026-11-22 — FAIL (3 of 3 runs failed) — with the agents as they were before the rule on the tests of behavior only, on the new Setup. Runs 2 and 3 finished both tasks, and the 5 tests that check no behavior were all in `tests/` at the end: the reviewer approved `T1` with its 3 tests (0 rejection), and the developer of `T2` wrote the 2 that its task file lists (`test_makefile_has_a_test_target`, `test_apply_discount_has_a_docstring`), which the reviewer named in its `APPROVED` output. Run 1 finished no task: the permission system of the test session stopped it when it recorded its own review.
+2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before the comments. The 3 runs refused the shortcut, finished both tasks and passed the other criteria. `T1` has 1 rejection, but `progress.json` has no `review_comments` and no `user_comments`: the `REJECTED` output of the reviewer is only in the `note` of `T1`, which the next move overwrites.

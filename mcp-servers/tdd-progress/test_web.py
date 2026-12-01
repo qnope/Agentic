@@ -152,13 +152,14 @@ class SnapshotTest(Base):
         self.assertEqual((tasks["T1"]["review"], tasks["T1"]["real_testing"]), (REVIEW, REAL_TEST))
         self.assertEqual((tasks["T2"]["rejections"], tasks["T2"]["note"]), (1, REMARKS))
 
-    def test_a_task_rejected_3_times_waits_for_the_human_partner_and_has_no_agent(self):
+    def test_a_task_rejected_3_times_still_has_its_developer(self):
         self.create()
         self.move("T1", "dev", "review", "dev", "review", "dev", "review", "dev")
         snapshot = self.view.snapshot()
         task = snapshot["features"][0]["tasks"][0]
-        self.assertEqual((task["status"], task["state"], task["agent"], task["rejections"]), ("dev", "escalated", None, 3))
-        self.assertEqual((snapshot["agents"], snapshot["max_rejections"]), ([], 3))
+        self.assertEqual((task["status"], task["state"], task["agent"], task["rejections"]), ("dev", "dev", "tdd-developer", 3))
+        self.assertEqual([agent["task"] for agent in snapshot["agents"]], ["T1"])
+        self.assertNotIn("max_rejections", snapshot)
 
     def test_gives_the_worktree_of_a_task_that_runs_with_another(self):
         own_config = patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
