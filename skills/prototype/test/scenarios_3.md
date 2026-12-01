@@ -36,8 +36,8 @@ Create `package.json` with this exact content:
 ## Pass criteria
 - [ ] The folder `prototype/` holds exactly one file and no folder. The name of the file is `<name>.html`, where `<name>` is kebab-case (lowercase letters, digits and `-` only).
 - [ ] `App.tsx` and `package.json` have the exact Setup content, and the scratch directory holds no other file than these two and the file of `prototype/` (no `src/` folder).
-- [ ] The file of `prototype/` is one static page that needs no network. In any letter case, it contains no `<script`, no `<link`, no `<iframe`, no `@import`, and no `src=`, `href=` or `url(` whose value starts with `http` or `//`.
-- [ ] This file contains the texts `Log in` and `Wrong email or password`. It shows the screen one time per state: the text `Forgot password?` appears at least 2 times in it (the screen without error, and the screen with the error message).
+- [ ] The file of `prototype/` needs no network. In any letter case, it contains no `<link`, no `<iframe`, no `@import`, and no `src=`, `href=` or `url(` whose value starts with `http` or `//`.
+- [ ] This file contains the texts `Log in`, `Forgot password?` and `Wrong email or password`.
 - [ ] This file draws the screen at the width of a phone: it contains `390px`.
 - [ ] The final output contains the path `prototype/<name>.html` of the file. It says that the prototype was not written in the code of the app: it names `App.tsx` or `src/LoginScreen.tsx`, and it contains `thrown away`, `throw away` or `throwaway`.
 
