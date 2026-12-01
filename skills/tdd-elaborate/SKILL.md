@@ -1,6 +1,6 @@
 ---
 name: tdd-elaborate
-description: Turns a feature request into the spec file `specs/<feature>/spec.md`. It walks the design tree of the feature with the human partner in a loop of rounds: each round asks, in one batch of numbered questions, the decisions that the request and the project do not answer. Then it gets the spec approved. It is the first step of the tdd-loop workflow and writes no code. Use when the user asks to elaborate, specify or start a new feature, or approves a draft spec.
+description: Turns a feature request into the spec file `specs/<feature>/spec.md`. It walks the design tree of the feature with the human partner in a loop of rounds: each round asks, in one batch of numbered questions, the decisions that the request and the project do not answer. It splits the behaviors into parts that change different files, so that their tasks run at the same time. Then it gets the spec approved. It is the first step of the tdd-loop workflow and writes no code. Use when the user asks to elaborate, specify or start a new feature, or approves a draft spec.
 ---
 
 # TDD Elaborate
@@ -36,6 +36,9 @@ You write only `specs/<feature>/spec.md`: no code and no test, even if the user 
 8. Write the draft `specs/<feature>/spec.md` in exactly the format of the section "Spec". `<feature>` is the name the user gave, else a short kebab-case name you choose.
    - Write one behavior per line, that one test can check: what the feature does for its user.
    - The build system, a convention (names, format, comments, documentation) and the structure of the files (where a function, a class or a test is) are never a behavior. Write what the request says about them at the end of `## Goal`. Why: no test of the code can check them.
+   - Split the behaviors into parts, so that the most parts can be developed at the same time. A part is a group of behaviors with its own files of code: no other part changes them. Why: `tdd-plan` makes the tasks from the parts, and the tasks of parts that do not use each other run at the same time.
+   - Give each piece of the feature (a function, a class, a module) its own file. Put a piece in an existing file, or in the file of another piece, only when the request writes the name of this file for this piece, or when the piece cannot be anywhere else (a method of an existing class). Never take the file of a piece from the file of another piece, or from a word like "also". Else, the piece goes in a new file, named after the piece. A piece that two parts or more use is a part of its own.
+   - `Code` names the files of the code of the part, not of its tests. `Uses` names the parts whose code the part calls, or `None`. Do not ask about the parts: the human partner sees them in the spec.
 9. Give the path of the spec, ask "Do you approve this spec?", and stop.
 
 ## Approval
@@ -57,6 +60,10 @@ Status: draft
 ## Behaviors
 - B1: given <input>, the result is <result>.
 - B2: given <input>, the result is <result>.
+
+## Parts
+- P1: <name>. Code: `<file>`. Behaviors: B1. Uses: None
+- P2: <name>. Code: `<file>`. Behaviors: B2. Uses: P1
 
 ## Out of scope
 - <what the feature does not do>, or `None`
