@@ -105,20 +105,20 @@ class Base(unittest.TestCase):
                  "message": {"role": "user", "content": prompt}}
         (place / f"agent-{agent_id}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in [first, *lines]))
 
-    def cursor_transcripts(self, calls, subagents, folder=None):
+    def cursor_transcripts(self, calls, subagents, folder=None, ages=None):
         """Write a Cursor conversation: the transcript of the main agent, which makes the calls, and of its subagents.
 
         `<cursor>/projects/<project>/agent-transcripts/<id>/<id>.jsonl` and `.../<id>/subagents/<subagent id>.jsonl`.
-        The subagents are written in order, each one a second after the one before.
+        The subagents are written in order. Their last change is in the order of `ages`: oldest first.
         """
         folder = folder or re.sub(r"-+", "-", re.sub(r"[/.]", "-", str(self.root))).strip("-")
         place = self.cursor / "projects" / folder / "agent-transcripts" / "c1"
         (place / "subagents").mkdir(parents=True)
         (place / "c1.jsonl").write_text("".join(json.dumps(said("assistant", call)) + "\n" for call in calls))
-        for second, (subagent_id, lines) in enumerate(subagents.items()):
-            path = place / "subagents" / f"{subagent_id}.jsonl"
-            path.write_text("".join(json.dumps(line) + "\n" for line in lines))
-            os.utime(path, (1796080000 + second, 1796080000 + second))
+        for subagent_id, lines in subagents.items():
+            (place / "subagents" / f"{subagent_id}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+        for second, subagent_id in enumerate(ages or subagents):
+            os.utime(place / "subagents" / f"{subagent_id}.jsonl", (1796080000 + second, 1796080000 + second))
 
 
 class SnapshotTest(Base):
@@ -323,19 +323,24 @@ class ReasoningTest(Base):
         self.cursor_transcripts(
             [task_call("tdd-developer", PROMPT), task_call("tdd-reviewer", reviewer),
              task_call("explore", "Look at specs/login/tasks/T2.md")],
-            {"b2": [said("user", PROMPT), said("assistant", "Task: T1"), END],
-             "a1": [said("user", f"<user_query>\n{reviewer}\n</user_query>"), said("assistant", "REJECTED")],
+            {"a1": [said("user", f"<user_query>\n{reviewer}\n</user_query>"), said("assistant", "REJECTED")],
+             "b2": [said("user", PROMPT), said("assistant", "Task: T1"), END],
              "c3": [said("user", "Look at specs/login/tasks/T2.md"), END],
-             "d4": [said("user", "Task file: specs/login/tasks/T3.md"), END]})
+             "d4": [said("user", "Task file: specs/login/tasks/T3.md"), END]}, ages=["b2", "a1", "c3", "d4"])
         self.assertEqual(self.runs("T1"), [("b2", "tdd-developer", True), ("a1", "tdd-reviewer", False)])
         self.assertEqual(self.runs("T2"), [])
         self.assertEqual(self.runs("T3"), [("d4", None, True)])
 
-    def test_a_cursor_project_is_found_by_the_workspace_file_of_its_folder(self):
+    def test_a_cursor_project_is_found_by_its_path_or_by_the_workspace_file_of_its_folder(self):
+        self.root = self.root / ".app.v2"
+        progress.create(self.root, "login", "run-tests", TASKS)
+        self.view = web.View(self.root)
+        folder = str(self.root.parent).strip("/").replace("/", "-") + "-app-v2"
+        self.cursor_transcripts([task_call("tdd-developer", PROMPT)], {"b2": [said("user", PROMPT)]}, folder=folder)
         self.cursor_transcripts([task_call("tdd-developer", PROMPT)], {"a1": [said("user", PROMPT)]}, folder="any-name")
-        self.assertEqual(self.runs(), [])
+        self.assertEqual(self.runs(), [("b2", "tdd-developer", False)])
         (self.cursor / "projects" / "any-name" / ".workspace-trusted").write_text(json.dumps({"workspacePath": str(self.root)}))
-        self.assertEqual(self.runs(), [("a1", "tdd-developer", False)])
+        self.assertEqual(sorted(self.runs()), [("a1", "tdd-developer", False), ("b2", "tdd-developer", False)])
 
     def test_the_transcript_of_a_cursor_run_gives_what_the_agent_said_and_did(self):
         self.cursor_transcripts([task_call("tdd-real-tester", PROMPT)], {"a1": [

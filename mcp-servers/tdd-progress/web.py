@@ -3,8 +3,9 @@
 
 Start it from the project root: `python3 mcp-servers/tdd-progress/web.py`, then open the address it prints.
 The page `web.html` asks `/api/progress` every second: the answer is read again from `specs/<feature>/progress.json`.
-`/api/transcript/<agent id>` gives what one agent said, thought and did: Claude Code writes it in its own folder,
-`~/.claude/projects/<project>/<session>/subagents/agent-<agent id>.jsonl`.
+`/api/transcript/<agent id>` gives what one agent said, thought and did. Claude Code writes it in its own folder,
+`~/.claude/projects/<project>/<session>/subagents/agent-<agent id>.jsonl`, and Cursor in
+`~/.cursor/projects/<project>/agent-transcripts/<conversation>/subagents/<agent id>.jsonl`.
 This program changes no file.
 """
 import argparse
@@ -30,6 +31,8 @@ PAGE = Path(__file__).with_name("web.html")
 # The prompt that starts an agent names the file of its task: that names the feature and the task.
 TASK_FILE = re.compile(r"specs[/\\]([a-z0-9]+(?:-[a-z0-9]+)*)[/\\]tasks[/\\]([A-Za-z0-9_-]+)\.md")
 AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
+QUERY = re.compile(r"\s*<user_query>\s*(.*?)\s*</user_query>\s*", re.DOTALL)  # How Cursor wraps a prompt.
+TURN_END = ("turn_ended", "turn_end")  # The type of the last line of a Cursor transcript whose agent has finished.
 MAX_TEXT, MAX_OUTPUT = 20000, 6000  # Characters of one message, and of one tool input or output.
 # The input of a tool that says best what the call does.
 SUMMARY = ("command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "prompt")
@@ -57,6 +60,12 @@ def _text(content):
                      for block in content if isinstance(block, dict))
 
 
+def _prompt(text):
+    """The text of a prompt, without the tags that Cursor puts around it."""
+    wrapped = QUERY.fullmatch(text)
+    return wrapped[1] if wrapped else text
+
+
 def _summary(tool_input):
     if isinstance(tool_input, dict):
         for key in SUMMARY:
@@ -68,14 +77,18 @@ def _summary(tool_input):
 def _steps(path):
     """Read a transcript. Return what the agent was told, said, thought and did, in order.
 
-    A tool call is one step: its output is added to it when it comes.
+    A tool call is one step: its output is added to it when it comes. A line of Claude Code has `type` and `timestamp`;
+    a line of Cursor has only `role`: no time, and no output of its tool calls.
     """
     steps, calls = [], {}
     with path.open(encoding="utf-8", errors="replace") as lines:
         for text in lines:
             try:
                 entry = json.loads(text)
-                if not isinstance(entry, dict) or entry.get("isMeta") or entry.get("type") not in ("user", "assistant"):
+                if not isinstance(entry, dict) or entry.get("isMeta"):
+                    continue
+                role = entry.get("type") if entry.get("type") in ("user", "assistant") else entry.get("role")
+                if role not in ("user", "assistant"):
                     continue
                 at, content = _time(entry.get("timestamp")), entry["message"]["content"]
                 if isinstance(content, str):
@@ -83,8 +96,9 @@ def _steps(path):
                 for block in content:
                     kind = block.get("type") if isinstance(block, dict) else None
                     if kind == "text":
-                        steps.append({"kind": "text" if entry["type"] == "assistant" else "prompt", "time": at,
-                                      "text": _cut(block.get("text", ""), MAX_TEXT)})
+                        text = block.get("text", "")
+                        steps.append({"kind": "text" if role == "assistant" else "prompt", "time": at,
+                                      "text": _cut(text if role == "assistant" else _prompt(text), MAX_TEXT)})
                     elif kind == "thinking":
                         duration = entry.get("thinkingDurationMs")
                         steps.append({"kind": "thinking", "time": at, "text": _cut(block.get("thinking") or "", MAX_TEXT),
@@ -114,6 +128,32 @@ def _claude_folders(root):
     projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
     name = re.sub(r"[^a-zA-Z0-9]", "-", str(root))
     return [projects / name] if len(name) <= 200 else sorted(projects.glob(name[:200] + "-*"))
+
+
+def _cursor_folders(root):
+    """The folders where Cursor keeps the conversations started in the project root.
+
+    Cursor names the folder after the path: each `/` and `.` becomes `-`, a run of `-` becomes one `-`, and the `-` at
+    both ends go. A folder whose file `.workspace-trusted` names the project root is one too.
+    """
+    projects = Path(os.environ.get("CURSOR_CONFIG_DIR") or Path.home() / ".cursor") / "projects"
+    name = re.sub(r"-+", "-", re.sub(r"[/.]", "-", str(root))).strip("-")
+    found = [projects / name] if (projects / name).is_dir() else []
+    for trusted in projects.glob("*/.workspace-trusted"):
+        try:
+            if Path(json.loads(trusted.read_text())["workspacePath"]).resolve() == root and trusted.parent not in found:
+                found.append(trusted.parent)
+        except (OSError, ValueError, LookupError, TypeError):
+            continue
+    return found
+
+
+def _last_line(path):
+    """The last line of a file, read from its end."""
+    with path.open("rb") as file:
+        file.seek(max(0, file.seek(0, os.SEEK_END) - 4096))
+        lines = file.read().decode("utf-8", errors="replace").strip().splitlines()
+    return lines[-1] if lines else ""
 
 
 def _state(data, task):
@@ -156,6 +196,8 @@ class View:
         self.since = {}   # (feature, task id) -> time of the last change that was seen
         self.events = []  # The changes that were seen, newest first.
         self.prompts = {}  # transcript -> (feature, task, start) named by its first line, or None: it never changes.
+        self.first = {}    # Cursor transcript -> the text of its first line: it never changes.
+        self.calls = {}    # Cursor transcript of a main agent -> (its time, the subagents it started: (agent, prompt))
         self.lock = threading.Lock()
 
     def _run(self, meta):
@@ -178,13 +220,66 @@ class View:
             return None
         feature, task, started = self.prompts[transcript]
         return {"id": agent_id, "agent": agent, "feature": feature, "task": task, "started": started,
-                "finished": data.get("finished") is True, "transcript": transcript}
+                "finished": data.get("finished") is True, "source": "claude", "transcript": transcript,
+                "updated": started}
+
+    def _started(self, path):
+        """The subagents that a Cursor main agent started: (agent, prompt), from the tool calls of its transcript."""
+        stamp = path.stat().st_mtime_ns
+        if self.calls.get(path, (None,))[0] != stamp:
+            found = []
+            with path.open(encoding="utf-8", errors="replace") as lines:
+                for text in lines:
+                    if '"subagent_type"' not in text:
+                        continue
+                    try:
+                        for block in json.loads(text)["message"]["content"]:
+                            if block.get("type") == "tool_use" and isinstance(block["input"].get("subagent_type"), str):
+                                found.append((block["input"]["subagent_type"].rpartition(":")[2],
+                                              str(block["input"].get("prompt") or "").strip()))
+                    except (ValueError, LookupError, TypeError, AttributeError):
+                        continue
+            self.calls[path] = (stamp, found)
+        return self.calls[path][1]
+
+    def _cursor_run(self, path):
+        """Read one Cursor subagent. Return its run, or None when it is not an agent of the workflow on a task.
+
+        Cursor writes neither the agent nor a time in the transcript. The agent comes from the call of the main agent
+        whose prompt is in the first line of the subagent: the longest one. With no such call, the agent is None.
+        The runs of a task follow one another: the time of the last change of the file gives their order.
+        """
+        try:
+            if path not in self.first:
+                with path.open(encoding="utf-8", errors="replace") as lines:
+                    self.first[path] = _prompt(_text(json.loads(lines.readline())["message"]["content"]))
+            prompt, found = self.first[path], TASK_FILE.search(self.first[path])
+            if not found or not AGENT_ID.fullmatch(path.stem):
+                return None
+            main = path.parent.parent / f"{path.parent.parent.name}.jsonl"
+            calls = sorted((len(text), agent) for agent, text in (self._started(main) if main.exists() else [])
+                           if text and text in prompt)
+            agent = calls[-1][1] if calls else None
+            if agent is not None and agent not in AGENTS.values():
+                return None
+            stat = path.stat()
+            try:
+                finished = json.loads(_last_line(path)).get("type") in TURN_END
+            except (ValueError, AttributeError):
+                finished = False
+        except (OSError, ValueError, LookupError, TypeError, AttributeError):
+            return None
+        return {"id": path.stem, "agent": agent, "feature": found[1], "task": found[2],
+                "started": None, "finished": finished, "source": "cursor",
+                "transcript": path, "updated": stat.st_mtime}
 
     def _runs(self):
-        """Every run of an agent of the workflow in this project, by agent id."""
-        metas = [meta for folder in _claude_folders(self.root) for meta in folder.glob("*/subagents/**/agent-*.meta.json")]
-        runs = (self._run(meta) for meta in metas)
-        return {run["id"]: run for run in sorted(filter(None, runs), key=lambda run: run["started"] or 0)}
+        """Every run of an agent of the workflow in this project, oldest first, by agent id."""
+        metas = sorted(meta for folder in _claude_folders(self.root) for meta in folder.glob("*/subagents/**/agent-*.meta.json"))
+        cursor = sorted(path for folder in _cursor_folders(self.root)
+                        for path in folder.glob("agent-transcripts/*/subagents/*.jsonl"))
+        runs = [*(self._run(meta) for meta in metas), *(self._cursor_run(path) for path in cursor)]
+        return {run["id"]: run for run in sorted(filter(None, runs), key=lambda run: run["started"] or run["updated"] or 0)}
 
     def transcript(self, agent_id):
         """What one agent was told, said, thought and did. None when it is not a run of this project."""
@@ -221,7 +316,7 @@ class View:
             runs = {}
             for run in self._runs().values():
                 runs.setdefault((run["feature"], run["task"]), []).append(
-                    {key: run[key] for key in ("id", "agent", "started", "finished")})
+                    {key: run[key] for key in ("id", "agent", "started", "finished", "source")})
             for feature in features:
                 if "error" not in feature:
                     self._compare(feature)
