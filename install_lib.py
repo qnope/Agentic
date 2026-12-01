@@ -102,16 +102,21 @@ def available(source, kind):
 
 
 def parse(source, text):
-    """Turn `skill/plan` into ("skill", "plan"). Also accepts `skills/plan/` and `agents/worker.md`."""
+    """Turn `skill/plan` into [("skill", "plan")]. Also accepts `skills/plan/` and `agents/worker.md`.
+
+    A kind alone, such as `skill` or `skills/`, gives every part of this kind.
+    """
     kind, _, name = text.partition("/")
     kind = kind if kind in WHERE else kind.removesuffix("s")
     if kind not in WHERE:
         raise InstallError(f"unknown kind in '{text}'. Write <kind>/<name>. The kinds are: {', '.join(WHERE)}")
     name = re.sub(r"(/SKILL\.md|\.md|\.py|/)$", "", name)
+    if not name:
+        return [(kind, found) for found in available(source, kind)]
     if not find(source, kind, name):
         names = ", ".join(available(source, kind)) or "none"
         raise InstallError(f"unknown {kind} '{name}'. The {kind}s of this repository are: {names}")
-    return kind, name
+    return [(kind, name)]
 
 
 def kept(folder):
@@ -330,7 +335,7 @@ def install(tool, source, project, wanted, run=subprocess.run):
     """Install the wanted parts and the parts they name. Yield one line for each thing done."""
     if not project.is_dir():
         raise InstallError(f"the project folder does not exist: {project}")
-    parts = with_named_parts(source, [parse(source, text) for text in wanted])
+    parts = with_named_parts(source, [part for text in wanted for part in parse(source, text)])
     parts = [part for part in parts if part[0] != "workflow"]
     files, configs, servers, ignored = plan(tool, source, project, parts)
     with tempfile.TemporaryDirectory() as empty:  # What the install writes in the config files of an empty project.
@@ -361,17 +366,21 @@ def main(tool, argv=None, source=None, run=subprocess.run):
         prog=f"install_{tool}.py",
         description=f"Install parts of this repository into a project, in the format of {tool}.")
     parser.add_argument("parts", nargs="*", metavar="<kind>/<name>",
-                        help=f"a part to install. <kind> is one of: {', '.join(WHERE)}")
+                        help=f"a part to install. <kind> is one of: {', '.join(WHERE)}. "
+                             "A kind alone, such as `skill`, installs every part of this kind")
+    parser.add_argument("--all", action="store_true", help="install every part of this repository")
     parser.add_argument("--project", default=".", help="the project folder (default: the current folder)")
     options = parser.parse_args(argv)
-    if not options.parts:
+    wanted = options.parts + (list(WHERE) if options.all else [])  # --all is every kind alone.
+    if not wanted:
         parser.print_usage()
         print("The parts of this repository are:")
         for kind in WHERE:
             print("\n".join(f"  {kind}/{name}" for name in available(source, kind)))
+        print("Give --all to install every part. Give a kind alone, such as skill, to install every part of this kind.")
         return 0
     try:
-        for line in install(tool, source, Path(options.project).resolve(), options.parts, run):
+        for line in install(tool, source, Path(options.project).resolve(), wanted, run):
             print(line, flush=True)
     except InstallError as error:
         print(f"error: {error}", file=sys.stderr)
