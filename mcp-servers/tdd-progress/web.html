@@ -847,8 +847,8 @@ function markPicked() {
   for (const card of document.querySelectorAll(".card, .agent"))
     card.classList.toggle("picked", Boolean(reading.key) && card.dataset.key === reading.key);
 }
-function role(agent) {
-  return ROLE[agent] || agent;
+function role(agent) {  // Cursor does not always say which agent ran: then it is "Agent".
+  return ROLE[agent] || agent || "Agent";
 }
 function drawReading() {
   const [feature, task] = findTask(reading.key);
@@ -867,7 +867,7 @@ function drawReading() {
     (runs.length ? ` · ${plural(runs.length, "agent run")}, oldest first` : "");
   const tabs = runs.map((run, index) => {
     const kind = AGENTS[run.agent]?.style || "";
-    const tab = el("button", "run-tab " + kind, avatar(kind || "dev", "small"), `${role(run.agent)} ${index + 1}`,
+    const tab = el("button", "run-tab " + kind, avatar(kind || "think", "small"), `${role(run.agent)} ${index + 1}`,
                    run.started && el("time", "", hour(run.started).slice(0, 5)), !run.finished && el("span", "pulse"));
     tab.type = "button";
     tab.setAttribute("role", "tab");
@@ -889,7 +889,8 @@ function drawReading() {
     $("drawer-body").dataset.run = "";
     fill($("drawer-body"), el("div", "empty", el("strong", "", "No transcript for this task yet"),
       "An agent run is listed here when Claude Code starts the developer, the reviewer or the real tester of this task. " +
-      "The page reads the transcripts that Claude Code writes in ~/.claude/projects/. It finds a run when the prompt " +
+      "The page reads the transcripts that Claude Code writes in ~/.claude/projects/ and Cursor in ~/.cursor/projects/. " +
+      "It finds a run when the prompt " +
       "of the agent names the task file: specs/" + feature.feature + "/tasks/" + task.id + ".md."));
     return;
   }
@@ -928,7 +929,7 @@ function step(item, running) {
     const seconds = item.seconds ? ` · ${item.seconds.toFixed(1)} s` : "";
     node.append(el("div", "", item.text
       ? el("div", "think", el("div", "label", icon("think"), "Reasoning" + seconds), el("div", "say", item.text))
-      : el("div", "think hidden", `Reasoning${seconds}. Claude Code keeps no text of it in the transcript.`)));
+      : el("div", "think hidden", `Reasoning${seconds}. The transcript keeps no text of it.`)));
   } else {
     const state = item.result !== null ? icon(item.error ? "alert" : "check")
       : running ? el("span", "spin") : null;
@@ -953,10 +954,14 @@ function drawRun(run, data) {
   }
   const steps = data?.steps || [];
   const tools = steps.filter(item => item.kind === "tool").length;
-  const facts = [run.started && `started ${hour(run.started)}`, run.finished ? "finished" : "works now",
-                 data && plural(tools, "tool call")].filter(Boolean).join(" · ");
-  fill(body.querySelector(".run-info"), avatar(kind || "dev", run.finished ? "small" : "small busy"),
-    el("strong", "mono", run.agent), facts);
+  const cursor = run.source === "cursor";
+  const facts = [cursor && "Cursor", run.started && `started ${hour(run.started)}`,
+                 !run.started && data?.updated && `last change ${hour(data.updated)}`,
+                 run.finished ? "finished" : "works now", data && plural(tools, "tool call"),
+                 cursor && "Cursor keeps no output of the tool calls and no time of each step"]
+    .filter(Boolean).join(" · ");
+  fill(body.querySelector(".run-info"), avatar(kind || "think", run.finished ? "small" : "small busy"),
+    el("strong", "mono", run.agent || "Cursor subagent"), facts);
   const list = body.querySelector(".steps");
   if (!data) {
     fill(list, el("li", "step", el("time", ""), el("div", "", el("span", "say", "Reading the transcript..."))));
@@ -969,7 +974,7 @@ function drawRun(run, data) {
   steps.forEach((item, index) => {
     const key = keyOf(item);
     if (list.children[index]?.dataset.step === key) return;
-    const node = step(item, !run.finished);
+    const node = step(item, !run.finished && !cursor);
     node.dataset.step = key;
     const after = list.children[index];
     after ? list.insertBefore(node, after) : list.append(node);

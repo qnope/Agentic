@@ -189,8 +189,14 @@ Rules of the reasoning:
 - The reasoning is the text that Claude Code keeps. When the model gives no text of its reasoning (`thinkingDisplay: omitted` in the transcript), the panel shows only that the agent thought, and for how long. The messages and the tool calls of the agent are always shown.
 - A message is cut after 20,000 characters, a tool input or output after 6,000 characters.
 - `/api/transcript/<agent id>` gives only a run of this project. Any other id gets `404`.
-- The panel reads only the transcripts of Claude Code. With Cursor, it shows no run.
 - The format of these files is not a public interface of Claude Code. It was read from Claude Code 2.1.333. A later version can change it: the panel then shows no run.
+
+Rules of the reasoning with Cursor:
+
+- The panel also reads the transcripts that Cursor writes for each subagent: `~/.cursor/projects/<project>/agent-transcripts/<conversation>/subagents/<id>.jsonl`. The transcript of the main agent is `<conversation>/<conversation>.jsonl`. `<project>` is the path of the project root, each `/` and `.` replaced by `-`, a run of `-` made one `-`, and the `-` at both ends removed. A folder of `~/.cursor/projects/` whose file `.workspace-trusted` names the project root is read too. When `CURSOR_CONFIG_DIR` is set, the folder is `$CURSOR_CONFIG_DIR/projects/` instead of `~/.cursor/projects/`.
+- A Cursor transcript does not name its agent. The agent comes from the call of the main agent that started it: the call whose prompt is in the first message of the subagent. A run whose call is not found is shown as `Agent`. A run of another agent than the three of the workflow is not shown.
+- A Cursor transcript keeps no output of the tool calls and no time. The panel shows the input of each tool call, no output and no time of each step. The tabs of a task follow the time of the last change of each transcript, oldest first. A run is `finished` when the last line of its transcript ends a turn.
+- The format of these files is not a public interface of Cursor. It was read from descriptions written by users of Cursor, not from Cursor itself, and it was not tried in Cursor. A version of Cursor that writes another format shows no run.
 
 Options:
 
