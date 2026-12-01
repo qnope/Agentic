@@ -15,12 +15,12 @@ You write only `specs/<feature>/spec.md`: no code and no test, even if the user 
 1. List the design tree: every decision that the spec needs. The decisions are each behavior, as "given <input>, the result is <result>", and the test command.
 2. Walk the tree in a loop of rounds: steps 3 to 7. A round asks only the decisions that the request and the project do not answer, all in one batch. So the human partner can get several batches, one after the other, or none when the request is clear. Why: an answer can open new decisions, so the tree grows while you walk it.
 3. Take every open decision that depends on no other open decision.
-4. Look for their answers in the request, then in the project: its code, its tests, its files. Example: the tests of the project give the test command, so you never ask it when the project has tests.
+4. Look for their answers in the request, then in the project: its code, its tests, its files. Example: the tests of the project give the test command, so you never ask it when the project has tests, in any round.
    - Take each answer you find, and do not ask it.
    - If you find every answer: go to step 6.
 5. Ask the human partner the other decisions together, in the batch of this round: one multiple-choice question per decision, 2 to 4 options, the one you recommend first, marked `(recommended)`. Ask even if the user says not to ask or is in a hurry. Why: a guessed spec gives wrong tests.
    - Start each question with its number: `Q1: `, `Q2: `, and so on. The numbers go on from one batch to the next: if the last batch ended at `Q3`, the next batch starts at `Q4`.
-   - If your session has a question tool (`AskUserQuestion` in Claude Code, `AskQuestion` in Cursor, `request_user_input` in Codex): ask with it, as many questions per call as the tool takes, and read the answers.
+   - If your session has a question tool (`AskUserQuestion` in Claude Code, `AskQuestion` in Cursor, `request_user_input` in Codex): ask with it, as many questions per call as the tool takes, and read the answers. The first option of each question ends with the text `(recommended)` there too, and no other option has this text.
    - Else: write only these questions, in this format, and stop. Write no file. When the human partner answers, go on at step 6.
 
      ```
