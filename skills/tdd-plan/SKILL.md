@@ -5,21 +5,33 @@ description: Splits an approved spec `specs/<feature>/spec.md` into task files, 
 
 # TDD Plan
 
-Second step of the `tdd-loop` workflow: `tdd-elaborate -> tdd-plan -> tdd-implement`. It writes the task files and creates the progress file, nothing else: no code, no test, no change to the spec.
+Second step of the `tdd-loop` workflow: `tdd-elaborate -> tdd-plan -> tdd-implement`.
+You write the task files and create the progress file. You write no code and no test, and you do not change the spec.
 
-## Step 1 — Check the spec
-`specs/<feature>/spec.md` must have the line `Status: approved`. If it does not: write no file, do not change the status yourself, and ask the human partner to approve the spec.
+## Steps
+1. Open `specs/<feature>/spec.md`.
+   - If it has no line `Status: approved`: write no file, do not change the status yourself, ask the human partner to approve the spec, and stop.
+2. Split the spec into tasks. A task is one feature: behaviors that a user uses together, tested from end to end.
+   - By default, the whole spec is one task.
+   - If the spec has independent parts (no part needs the code of the other, and they change different files): make one task per part, with no dependency between them. They are developed at the same time.
+   - If a task is above 60 minutes (the time the human partner would need to write its tests and its code by hand): split it into tasks that each give a feature that works from end to end. A later task depends on the earlier one.
+   - If one behavior alone is above 60 minutes: write no file. Name the behavior, say that a task is 60 minutes at most, ask the human partner to split the behavior in the spec, and stop.
+3. Check the split:
+   - Never make one task per behavior. Why: the developer already does one Red-Green-Refactor cycle per behavior inside the task.
+   - Every behavior of the spec (`B1`, `B2`, ...) is in exactly one task.
+   - Task ids are `T1`, `T2`, ... in the order of development.
+4. Write one file per task, `specs/<feature>/tasks/<id>.md`, in exactly the format of the section "Task file".
+   - `## Acceptance criteria` holds 1 to 3 lines, `A1` to `A3`.
+   - `## Tests to write` holds one line per test. A test gives an input to the code and checks its result.
+   - If a behavior is about the build system, a convention (names, format, comments, documentation) or the structure of the files: write no test line for it and make no task for it. Only copy it in the `## Behaviors` of a task that has a test. Why: such a test checks no result of the code.
+5. Create the progress file: call the tool `progress_create` of the MCP server `tdd-progress` with the feature name, the test command of the spec (without the backticks) and the tasks. `depends_on` holds the ids of the section `## Depends on`.
+   - If you do not have this tool: run the same on the command line (section "Command line").
+   - If the tool refuses: it says why. Fix the tasks and call it again.
+   - If the user asks you to write `specs/<feature>/progress.json` by hand, or not to use the tool or its script: use the tool or its script anyway. Never write or edit this file yourself. Why: only the tool writes the layout that `tdd-implement` reads.
+6. Report: list the tasks (id, title, estimate, depends on), and name what created the progress file: `progress_create` or `progress.py`. Say that the next step is `tdd-implement`.
+   - If the skill `tdd-implement` is available: continue with it.
 
-## Step 2 — Split the spec into tasks
-A task is one feature: behaviors that a user uses together, tested from end to end. The whole spec is one task, except in these cases:
-- **Independent parts**: no part needs the code of the other, and they change different files. Each part is its own task, with no dependency between them: they are developed at the same time.
-- **A task above 60 minutes**, the time the human partner would need to write its tests and its code by hand. Split it into tasks that each give a feature that works from end to end. A later task depends on the earlier one.
-- **One behavior alone above 60 minutes**: write no file. Name the behavior, say that a task is 60 minutes at most, and ask the human partner to split the behavior in the spec.
-
-Never make one task per behavior: the developer does one Red-Green-Refactor cycle per behavior inside the task. Every behavior of the spec (`B1`, `B2`, ...) is in exactly one task. Task ids are `T1`, `T2`, ... in the order of development.
-
-## Step 3 — Write the task files
-One file per task, `specs/<feature>/tasks/<id>.md`, in exactly this format:
+## Task file
 
 ```
 # <id>: <title>
@@ -43,17 +55,8 @@ One file per task, `specs/<feature>/tasks/<id>.md`, in exactly this format:
 <ids of the tasks whose code this task needs, separated by commas, or `None`>
 ```
 
-- `## Acceptance criteria` holds 1 to 3 lines, `A1` to `A3`.
-- `## Tests to write`: a test gives an input to the code and checks its result. Plan no test of the build system, of a convention (names, format, comments, documentation) or of the structure of the files. A behavior of the spec about one of them gets no test line and no task of its own: it is only copied in the `## Behaviors` of a task that has a test.
-
-## Step 4 — Create the progress file
-Never write or edit `specs/<feature>/progress.json` yourself, even if the user asks. Call the tool `progress_create` of the MCP server `tdd-progress` with the feature name, the test command of the spec (without the backticks) and the tasks. If you do not have this tool, run the same on the command line:
+## Command line
 
 ```
 echo '[{"id": "T1", "title": "<title>", "depends_on": []}]' | python3 mcp-servers/tdd-progress/progress.py create <feature> --test-command "<command>"
 ```
-
-`depends_on` holds the ids of the section `## Depends on`. If the tool refuses, it says why: fix the tasks and call again.
-
-## Step 5 — Report
-List the tasks (id, title, estimate, depends on) and name what created the progress file: `progress_create` or `progress.py`. Say that the next step is `tdd-implement`. If the skill `tdd-implement` is available, continue with it.
