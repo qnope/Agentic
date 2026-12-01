@@ -29,7 +29,7 @@ A reference file holds the format of one type. It is in the folder of this file.
 Read the reference file of the type. Then list the cases that the prototype shows: the normal case of each thing that the request names, then each error that the request names. With no error in the request, add one error that the user can make.
 
 ## Step 2 — Write
-Write the file in the format of the reference file, with every case of the list.
+Write the file in the format of the reference file, with every case of the list. Each text that the request names (a label, a button, a message, a command, a name) is in the file exactly as the request writes it: no translation, no other word.
 
 ## Step 3 — Check
 Read the file from the disk before the report. When the file is not there (a tool refused to write it, for example), report no prototype: say that the file was not written and why, and stop.
