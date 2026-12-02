@@ -1,14 +1,15 @@
 ---
 name: tdd-elaborate
-description: Turns a feature request into the spec file `specs/<feature>/spec.md`. It walks the design tree of the feature with the human partner in a loop of rounds: each round asks, in one batch of numbered questions, the decisions that the request and the project do not answer. It splits the behaviors into parts that change different files, so that their tasks run at the same time. Then it gets the spec approved. It is the first step of the tdd-loop workflow and writes no code. Use when the user asks to elaborate, specify or start a new feature, or approves a draft spec.
+description: Turns a feature request into the spec file `~/specs/<project>/<feature>/spec.md`, in the home folder, not in the project. It walks the design tree of the feature with the human partner in a loop of rounds: each round asks, in one batch of numbered questions, the decisions that the request and the project do not answer. It splits the behaviors into parts that change different files, so that their tasks run at the same time. Then it gets the spec approved. It is the first step of the tdd-loop workflow and writes no code. Use when the user asks to elaborate, specify or start a new feature, or approves a draft spec.
 ---
 
 # TDD Elaborate
 
 First step of the `tdd-loop` workflow: `tdd-elaborate -> tdd-plan -> tdd-implement`.
-You write only `specs/<feature>/spec.md`: no code and no test, even if the user asks to start coding. The code is written in the step `tdd-implement`.
+You write only `~/specs/<project>/<feature>/spec.md`: no code and no test, even if the user asks to start coding. The code is written in the step `tdd-implement`.
+`<project>` is the name of the folder of the project root alone, the last part of its path: `shop` for the project `/home/me/work/shop`, never `work-shop`. The spec is in the home folder of the user: never write it in the project. Why: one folder `~/specs` holds the features of every project.
 
-- If the request is not a feature (a question, an explanation, a one-line fix): do not use this skill, and create no `specs/` folder.
+- If the request is not a feature (a question, an explanation, a one-line fix): do not use this skill, and write no spec.
 - If the human partner approves a draft spec: go to the section "Approval".
 
 ## Steps
@@ -33,17 +34,17 @@ You write only `specs/<feature>/spec.md`: no code and no test, even if the user 
      ```
 6. Add to the tree the decisions that the answers open.
 7. If a decision is still open: start the next round at step 3, with a new batch. Else: the loop ends.
-8. Write the draft `specs/<feature>/spec.md` in exactly the format of the section "Spec". `<feature>` is the name the user gave, else a short kebab-case name you choose.
+8. Write the draft `~/specs/<project>/<feature>/spec.md` in exactly the format of the section "Spec". `<feature>` is the name the user gave, else a short kebab-case name you choose.
    - Write one behavior per line, that one test can check: what the feature does for its user.
    - The build system, a convention (names, format, comments, documentation) and the structure of the files (where a function, a class or a test is) are never a behavior. Write what the request says about them at the end of `## Goal`. Why: no test of the code can check them.
    - Split the behaviors into parts, so that the most parts can be developed at the same time. A part is a group of behaviors with its own files of code: no other part changes them. Why: `tdd-plan` makes the tasks from the parts, and the tasks of parts that do not use each other run at the same time.
    - Give each piece of the feature (a function, a class, a module) its own file. Put a piece in an existing file, or in the file of another piece, only when the request writes the name of this file for this piece, or when the piece cannot be anywhere else (a method of an existing class). Never take the file of a piece from the file of another piece, or from a word like "also". Else, the piece goes in a new file, named after the piece. A piece that two parts or more use is a part of its own.
    - `Code` names the files of the code of the part, not of its tests. `Uses` names the parts whose code the part calls, or `None`. Do not ask about the parts: the human partner sees them in the spec.
-9. Give the path of the spec, ask "Do you approve this spec?", and stop.
+9. Give the full path of the spec, ask "Do you approve this spec?", and stop.
 
 ## Approval
 Only the human partner approves.
-1. Replace the line `Status: draft` with `Status: approved`. Change no other line and no other file.
+1. In `~/specs/<project>/<feature>/spec.md`, replace the line `Status: draft` with `Status: approved`. Change no other line and no other file.
 2. Say that the next step is `tdd-plan`.
 3. If the skill `tdd-plan` is available: continue with it.
 
