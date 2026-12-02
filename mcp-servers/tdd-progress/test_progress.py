@@ -102,6 +102,11 @@ class CreateTest(Base):
         self.assertEqual(data["tasks"][2]["depends_on"], ["T1", "T2"])
         self.assertEqual((data["review_comments"], data["user_comments"]), ([], []))
 
+    def test_keeps_the_time_the_feature_was_created(self):
+        with patch.object(progress, "_now", return_value="2026-12-01T09:00:00Z"):
+            self.create()
+        self.assertEqual(self.stored()["created"], "2026-12-01T09:00:00Z")
+
     def test_refuses_bad_feature_name(self):
         for name in ("../login", "My Feature", ""):
             self.refused("kebab-case", self.create, feature=name)
