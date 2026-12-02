@@ -216,10 +216,41 @@ class SnapshotTest(Base):
         with patch.object(progress, "run_tests", return_value=(0, "all green")):
             self.assertEqual(progress.verify(self.root), [])
         snapshot = self.view.snapshot()
-        self.assertEqual([(f["feature"], f["status"], f["test_command"], f["updated"]) for f in snapshot["features"]],
-                         [("login", "open", "run-tests", self.changed()),
-                          ("signup", "closed", "run-tests", self.changed("signup"))])
+        self.assertEqual({f["feature"]: (f["status"], f["test_command"], f["updated"]) for f in snapshot["features"]},
+                         {"login": ("open", "run-tests", self.changed()),
+                          "signup": ("closed", "run-tests", self.changed("signup"))})
         self.assertEqual((snapshot["project"], snapshot["root"]), (self.root.name, str(self.root)))
+
+    def test_features_are_newest_first_by_the_time_they_were_created(self):
+        for feature, created in (("alpha", "10:00"), ("beta", "09:00"), ("gamma", "11:00")):
+            with patch.object(progress, "_now", return_value=f"2026-12-01T{created}:00Z"):
+                self.create(feature)
+        features = self.view.snapshot()["features"]
+        self.assertEqual([(f["feature"], f["created"]) for f in features], [
+            ("gamma", web._time("2026-12-01T11:00:00Z")), ("alpha", web._time("2026-12-01T10:00:00Z")),
+            ("beta", web._time("2026-12-01T09:00:00Z"))])
+
+    def test_a_feature_with_no_creation_time_is_dated_by_its_first_move_else_by_its_file(self):
+        task = {"id": "T1", "title": "Reject an empty password", "file": "tasks/T1.md", "depends_on": [],
+                "status": "new", "rejections": 0, "note": ""}
+        started = {**task, "status": "review", "history": [{"status": "dev", "time": "2026-12-01T08:00:00Z"},
+                                                           {"status": "review", "time": "2026-12-01T12:00:00Z"}]}
+        for name, tasks in (("started", [task, started]), ("planned", [task])):
+            (self.root / "specs" / name).mkdir(parents=True)
+            path = self.root / "specs" / name / "progress.json"
+            path.write_text(json.dumps({"feature": name, "status": "open", "test_command": "run-tests", "tasks": tasks}))
+            os.utime(path, (1796000000, 1796000000))
+        features = self.view.snapshot()["features"]
+        self.assertEqual([(f["feature"], f["created"]) for f in features],
+                         [("started", web._time("2026-12-01T08:00:00Z")), ("planned", 1796000000)])
+
+    def test_gives_the_summary_of_a_feature(self):
+        self.create()
+        self.create("signup", [TASKS[0]])
+        text = "# Summary: login\n\n## Time and attempts\n| Task | Title |\n|---|---|\n| T1 | Reject an empty password |\n"
+        (self.root / "specs" / "login" / "summary.md").write_text(text)
+        features = {f["feature"]: f["summary"] for f in self.view.snapshot()["features"]}
+        self.assertEqual(features, {"login": text, "signup": None})
 
     def test_a_project_with_no_feature_gives_empty_lists(self):
         snapshot = self.view.snapshot()
@@ -230,11 +261,11 @@ class SnapshotTest(Base):
         for name, text in (("broken", "{not json"), ("empty", "{}")):
             (self.root / "specs" / name).mkdir()
             (self.root / "specs" / name / "progress.json").write_text(text)
-        features = self.view.snapshot()["features"]
-        self.assertEqual([f["feature"] for f in features], ["broken", "empty", "login"])
-        self.assertIn("specs/broken/progress.json", features[0]["error"])
-        self.assertIn("specs/empty/progress.json", features[1]["error"])
-        self.assertEqual(len(features[2]["tasks"]), 4)
+        features = {feature["feature"]: feature for feature in self.view.snapshot()["features"]}
+        self.assertEqual(sorted(features), ["broken", "empty", "login"])
+        self.assertIn("specs/broken/progress.json", features["broken"]["error"])
+        self.assertIn("specs/empty/progress.json", features["empty"]["error"])
+        self.assertEqual(len(features["login"]["tasks"]), 4)
 
     def test_a_status_change_is_an_event_and_starts_the_time_of_the_task(self):
         self.create()
@@ -344,6 +375,20 @@ class ReasoningTest(Base):
         self.assertEqual((edit["name"], edit["result"]), ("Edit", None))
         self.assertIn('"new_string": "b"', edit["input"])
         self.assertEqual(hidden["seconds"], 2.1)
+
+    def test_the_summary_of_a_finished_run_is_the_last_message_of_its_agent(self):
+        output = "APPROVED\n- test_rejects_empty_password"
+        self.transcript("a1", "tdd-reviewer", PROMPT, lines=[
+            line("assistant", {"type": "text", "text": "I read the tests."}),
+            line("assistant", {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": "run-tests"}}),
+            line("user", {"type": "tool_result", "tool_use_id": "u1", "content": "all green"}),
+            line("assistant", {"type": "text", "text": output})])
+        self.transcript("a2", "tdd-developer", PROMPT, finished=False,
+                        lines=[line("assistant", {"type": "text", "text": "I write the tests first."})])
+        self.transcript("a3", "tdd-real-tester", PROMPT,
+                        lines=[line("assistant", {"type": "tool_use", "id": "u1", "name": "Bash", "input": {}})])
+        self.assertEqual([self.view.transcript(agent_id)["summary"] for agent_id in ("a1", "a2", "a3")],
+                         [output, None, None])
 
     def test_a_transcript_that_is_not_a_run_of_this_project_is_not_given(self):
         self.transcript("a1", "general-purpose", PROMPT)
