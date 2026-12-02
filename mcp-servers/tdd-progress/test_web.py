@@ -28,6 +28,7 @@ TASKS = [
 REVIEW = "APPROVED\n- test_rejects_empty_password"
 REAL_TEST = "PASSED\n- B1: ran the program with an empty password -> it printed 'password required'"
 REMARKS = "REJECTED\n- B1: no test gives an empty password"
+FAILED = "FAILED\n- B1: ran the program with an empty password -> it logged in"
 NOTES = {"real-testing": REVIEW, "done": REAL_TEST}
 ADDRESS = r"http://127\.0\.0\.1:\d+/"
 PROMPT_TIME = "2026-11-30T23:22:38.500Z"  # 1796080958.5 seconds
@@ -151,6 +152,38 @@ class SnapshotTest(Base):
         self.assertEqual((tasks["T3"]["waiting_for"], tasks["T4"]["waiting_for"]), ([], ["T3"]))
         self.assertEqual((tasks["T1"]["review"], tasks["T1"]["real_testing"]), (REVIEW, REAL_TEST))
         self.assertEqual((tasks["T2"]["rejections"], tasks["T2"]["note"]), (1, REMARKS))
+
+    def test_gives_why_each_task_was_rejected_with_the_attempt_and_who_rejected_it(self):
+        self.create()
+        times = iter(f"2026-12-01T10:{minute:02d}:00Z" for minute in range(60))
+        with patch.object(progress, "_now", side_effect=lambda: next(times)):
+            self.move("T1", "dev", "review", "real-testing")  # Attempt 1: the real tester rejects it at 10:03.
+            progress.comment(self.root, "login", "T1", "user", FAILED)
+            self.move("T1", "dev", "review")  # Attempt 2: the reviewer rejects it at 10:06.
+            progress.comment(self.root, "login", "T1", "review", REMARKS)
+            self.move("T1", "dev")
+            self.move("T2", "dev")
+        tasks = self.tasks()
+        self.assertEqual(tasks["T1"]["comments"], [
+            {"agent": "tdd-real-tester", "attempt": 1, "time": web._time("2026-12-01T10:03:00Z"), "comment": FAILED},
+            {"agent": "tdd-reviewer", "attempt": 2, "time": web._time("2026-12-01T10:06:00Z"), "comment": REMARKS}])
+        self.assertEqual(tasks["T2"]["comments"], [])
+
+    def test_a_comment_whose_task_has_no_history_has_no_attempt(self):
+        task = {"id": "T1", "title": "Reject an empty password", "file": "tasks/T1.md", "depends_on": [],
+                "status": "dev", "rejections": 1, "note": REMARKS}
+        files = {"old": {"feature": "old", "status": "open", "test_command": "run-tests", "tasks": [task]},
+                 "kept": {"feature": "kept", "status": "open", "test_command": "run-tests", "tasks": [task],
+                          "review_comments": [{"task": "T1", "time": "2026-12-01T10:06:00Z", "comment": REMARKS}],
+                          "user_comments": []}}
+        for name, data in files.items():
+            (self.root / "specs" / name).mkdir(parents=True)
+            (self.root / "specs" / name / "progress.json").write_text(json.dumps(data))
+        features = {feature["feature"]: feature["tasks"][0]["comments"] for feature in self.view.snapshot()["features"]}
+        self.assertEqual(features, {
+            "old": [],
+            "kept": [{"agent": "tdd-reviewer", "attempt": None, "time": web._time("2026-12-01T10:06:00Z"),
+                      "comment": REMARKS}]})
 
     def test_a_task_rejected_3_times_still_has_its_developer(self):
         self.create()
