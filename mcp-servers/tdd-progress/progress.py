@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Deterministic progress tracking for the tdd-loop workflow. Standard library only.
 
-One feature = one folder `specs/<feature>/` holding `spec.md`, `tasks/` and `progress.json`.
+One feature = one folder `~/specs/<project>/<feature>/` holding `spec.md`, `tasks/` and `progress.json`.
+`<project>` is the name of the folder of the project root: `~/specs` holds the features of every project, and no file
+of a feature is in the project.
 A task goes new -> dev -> review -> real-testing -> done. A review or a real test can send it back to dev,
 with no limit. Each move keeps its time. Why the reviewer and the user (the real tester) rejected a task is kept
 in the lists `review_comments` and `user_comments`. `summary` gives the attempts, the time and the comments of each task.
-In a git repository, a feature gets its own branch, each done task is one commit, and `pr` opens the pull request.
+In a git repository, a feature gets its own branch, each done task is one commit, and `pr` opens the pull request:
+its text shows the spec and the summary.
 Tasks that can run at the same time each get a git worktree `.worktrees/<feature>/<task>`, merged at done.
 No commit takes a build folder: git ignores them in this clone.
 """
@@ -15,7 +18,6 @@ import functools
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -65,23 +67,52 @@ def run_tests(command, cwd):
     return done.returncode, (done.stdout + done.stderr).strip()
 
 
+def _project(root):
+    """The folder of the features of a project: `~/specs/<name of the folder of the project root>`."""
+    return Path.home() / "specs" / Path(root).resolve().name
+
+
 def _file(root, feature):
     if WORKTREES in Path(root).resolve().parts:
         raise ProgressError("this folder is the worktree of a task: run the tool from the project root")
     if not isinstance(feature, str) or not NAME.fullmatch(feature):
         raise ProgressError(f"feature name {feature!r} is not kebab-case (example: user-login)")
-    return Path(root) / "specs" / feature / "progress.json"
+    return _project(root) / feature / "progress.json"
+
+
+def _owner(root, data):
+    """The root of the other project that owns a progress file, or "" when this project owns it.
+
+    Two project roots with the same folder name share one folder of `~/specs`: the root that a progress file
+    keeps says whose feature it is. A root that no longer exists is a project that moved: the feature is its own.
+    """
+    owner = data.get("root") or ""
+    return owner if owner and Path(owner) != Path(root).resolve() and Path(owner).is_dir() else ""
+
+
+def _stored(root, feature):
+    """Read the progress file of a feature. None when there is none. Refuse the feature of another project."""
+    path = _file(root, feature)
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text())
+    if _owner(root, data):
+        raise ProgressError(f"'{feature}' is a feature of the project {_owner(root, data)}, which has the same folder "
+                            f"name as this project: both keep their features in {path.parent.parent}. "
+                            "Use another feature name")
+    return data
 
 
 def _load(root, feature):
-    path = _file(root, feature)
-    if not path.exists():
+    data = _stored(root, feature)
+    if data is None:
         raise ProgressError(f"no progress file for feature '{feature}': create it first")
-    return json.loads(path.read_text())
+    return data
 
 
 def _save(root, data):
     path = _file(root, data["feature"])
+    data["root"] = str(Path(root).resolve())  # The page of every project finds the project of the feature with it.
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, indent=2) + "\n")
@@ -186,8 +217,8 @@ def _ignore_build_folders(folder):
     _ignore(folder, [f"/{literal(f)}/" for f in sorted(found)])
 
 
-def _commit(root, message, path, amend=False):
-    """Commit the changes under `path`, except the build folders.
+def _commit(root, message, amend=False):
+    """Commit the changes of the project, except the build folders.
 
     Return the short hash, or "" with no git repository or no change.
     `amend` puts the changes in the last commit, and returns its hash even with no change.
@@ -195,9 +226,9 @@ def _commit(root, message, path, amend=False):
     if not _branch(root):
         return ""
     _ignore_build_folders(root)
-    if _git(root, "status", "--porcelain", "--", path)[1]:
-        _git(root, "add", "--all", "--", path)
-        code, output = _git(root, "commit", "--quiet", *["--amend"] * amend, "--message", message, "--", path)
+    if _git(root, "status", "--porcelain")[1]:
+        _git(root, "add", "--all")
+        code, output = _git(root, "commit", "--quiet", *["--amend"] * amend, "--message", message)
         if code != 0:
             raise ProgressError(f"the commit failed: {output}")
     elif not amend:
@@ -205,13 +236,13 @@ def _commit(root, message, path, amend=False):
     return _git(root, "rev-parse", "--short", "HEAD")[1]
 
 
-def _record(root, data, message, path=".", amend=False):
-    """Save the progress file, then commit the changes under `path`. A failed commit restores the file."""
+def _record(root, data, message, amend=False):
+    """Save the progress file, then commit the changes of the project. A failed commit restores the file."""
     file = _file(root, data["feature"])
     before = file.read_text()
     _save(root, data)
     try:
-        return _commit(root, message, path, amend)
+        return _commit(root, message, amend)
     except ProgressError:
         file.write_text(before)
         raise
@@ -255,10 +286,10 @@ def _add_worktree(root, feature, task):
         return "the project root is not the top folder of a git repository, on a branch"
     if _git(root, "rev-parse", "--verify", "--quiet", "HEAD")[0] != 0:
         return "the git repository has no commit"
-    changes = _must(root, "status", "--porcelain", "--", ".", ":(exclude)specs").splitlines()
+    changes = _must(root, "status", "--porcelain").splitlines()
     if changes:
         names = ", ".join(line.split(maxsplit=1)[-1] for line in changes[:5]) + ", ..." * (len(changes) > 5)
-        return f"uncommitted changes outside specs/: {names} (a worktree starts from the last commit)"
+        return f"uncommitted changes: {names} (a worktree starts from the last commit)"
     _ignore(root, [f"/{WORKTREES}/"])
     path = f"{WORKTREES}/{feature}/{task['id']}"
     code, output = _git(root, "worktree", "add", "--quiet", "-b", _task_branch(feature, task), path, "HEAD")
@@ -275,12 +306,8 @@ def _merge_worktree(root, data, task):
     """
     tree, stays = Path(root) / task["worktree"], f"task '{task['id']}' stays in {task['status']}: "
     message = _subject(data["feature"], task)
-    evidence = Path("specs", data["feature"], "real-testing", task["id"])
-    if (tree / evidence).is_dir():  # What the real tester kept moves to the root: the worktree commits no specs/.
-        shutil.copytree(tree / evidence, Path(root) / evidence, dirs_exist_ok=True)
-        shutil.rmtree(tree / evidence)
     _ignore_build_folders(tree)
-    _must(tree, "add", "--all", "--", ".", ":(exclude)specs")
+    _must(tree, "add", "--all")
     merging = _git(tree, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0] == 0
     if merging or _git(tree, "diff", "--cached", "--quiet")[0] != 0:
         _must(tree, "commit", "--quiet", "--no-verify", "-m", message)
@@ -316,14 +343,13 @@ def _remove_worktree(root, feature, task, path):
 
 
 def create(root, feature, test_command, tasks):
-    """Write `specs/<feature>/progress.json` with every task in status new."""
-    path = _file(root, feature)
+    """Write `~/specs/<project>/<feature>/progress.json` with every task in status new."""
+    old = _stored(root, feature)
     if not isinstance(test_command, str) or not test_command.strip():
         raise ProgressError("the test command is empty")
     if not tasks:
         raise ProgressError("a feature needs at least one task")
-    if path.exists():
-        old = json.loads(path.read_text())
+    if old:
         if old["status"] == "closed":
             raise ProgressError(f"feature '{feature}' is closed: use another feature name")
         if any(t["status"] != "new" for t in old["tasks"]):
@@ -341,7 +367,7 @@ def create(root, feature, test_command, tasks):
             "id": task_id, "title": title, "file": f"tasks/{task_id}.md",
             "depends_on": list(task.get("depends_on") or []), "status": "new", "rejections": 0, "note": "",
         })
-    data = {"feature": feature, "status": "open", "created": _now(), "test_command": test_command.strip(),
+    data = {"feature": feature, "root": "", "status": "open", "created": _now(), "test_command": test_command.strip(),
             "tasks": entries, **{key: [] for key in COMMENTS.values()}}
     for entry in entries:
         for dependency in entry["depends_on"]:
@@ -352,23 +378,24 @@ def create(root, feature, test_command, tasks):
     return data
 
 
-def _view(feature, task):
-    return {**task, "path": f"specs/{feature}/{task['file']}"}
+def _view(root, feature, task):
+    """A task with the full path of its task file: the file is not in the project."""
+    return {**task, "path": str(_file(root, feature).parent / task["file"])}
 
 
 def next_tasks(root, feature):
     """Say what to work on: `ready` lists the new tasks whose dependencies are all done."""
     data = _load(root, feature)
-    result = {"feature": feature, "test_command": data["test_command"],
+    result = {"feature": feature, "folder": str(_file(root, feature).parent), "test_command": data["test_command"],
               "ready": [], "dev": [], "review": [], "real-testing": [], "waiting": []}
     for task in data["tasks"]:
         if task["status"] == "new":
             if _unfinished_dependencies(data, task):
                 result["waiting"].append(task["id"])
             else:
-                result["ready"].append(_view(feature, task))
+                result["ready"].append(_view(root, feature, task))
         elif task["status"] != "done":
-            result[task["status"]].append(_view(feature, task))
+            result[task["status"]].append(_view(root, feature, task))
     result["finished"] = all(t["status"] == "done" for t in data["tasks"])
     return result
 
@@ -406,7 +433,7 @@ def update(root, feature, task_id, status, note=""):
                 task["note"], task["rejections"] = conflict, task["rejections"] + 1
                 _move(task, "dev")
                 _save(root, data)
-                return _view(feature, task)
+                return _view(root, feature, task)
             code, output = run_tests(data["test_command"], Path(root))
             if code != 0:
                 raise ProgressError(f"task '{task_id}' stays in {task['status']}: the test command failed "
@@ -419,7 +446,7 @@ def update(root, feature, task_id, status, note=""):
         task["note"] = note.strip()
     _move(task, status)
     merged = task.pop("worktree", None) if status == "done" else None
-    result = _view(feature, task)
+    result = _view(root, feature, task)
     if status == "done":  # The merge of a worktree made the commit of the task: the rest goes in it.
         result["commit"] = _record(root, data, _subject(feature, task), amend=bool(merged))
     else:
@@ -496,15 +523,15 @@ def summary(root, feature):
     head = ["| Task | Title | Attempts | Time | " + " | ".join(AGENT_STATUSES.values()) + " |",
             "|---" * (4 + len(AGENT_STATUSES)) + "|"]
     table = "\n".join(head + rows + ["", f"Total time: {_duration(total)}, from the first start to the last done."])
-    return {"feature": feature, "status": data["status"], "finished": all(t["status"] == "done" for t in tasks),
-            "seconds": total, "tasks": tasks, "table": table}
+    return {"feature": feature, "folder": str(_file(root, feature).parent), "status": data["status"],
+            "finished": all(t["status"] == "done" for t in tasks), "seconds": total, "tasks": tasks, "table": table}
 
 
 def status(root, feature=None):
     """Summarize one feature, or every feature when no name is given."""
     if feature is None:
-        folders = sorted(p.parent.name for p in (Path(root) / "specs").glob("*/progress.json"))
-        return [status(root, name) for name in folders]
+        files = sorted(_project(root).glob("*/progress.json"))
+        return [status(root, file.parent.name) for file in files if not _owner(root, json.loads(file.read_text()))]
     data = _load(root, feature)
     counts = {name: sum(t["status"] == name for t in data["tasks"]) for name in NEXT}
     remaining = [t["id"] for t in data["tasks"] if t["status"] != "done"]
@@ -527,7 +554,7 @@ def dashboard(root, feature=None):
         lines = [f"{name} ({data['status']}): {done} of {len(data['tasks'])} tasks done"]
         lines += ["  " + "  ".join(cell.ljust(width) for cell, width in zip(row, widths)) for row in rows]
         blocks.append("\n".join(lines))
-    return "\n\n".join(blocks) or "No feature: specs/ holds no progress.json."
+    return "\n\n".join(blocks) or f"No feature: {_project(root)} holds no progress.json."
 
 
 def _close(root, data):
@@ -544,10 +571,7 @@ def _close(root, data):
         return [f"{feature}: test command failed: {data['test_command']}",
                 *(f"  {line}" for line in output.splitlines()[-10:])]
     data["status"] = "closed"
-    try:
-        _record(root, data, f"{feature}: closed", f"specs/{feature}")
-    except ProgressError as error:
-        return [f"{feature}: {error}"]
+    _save(root, data)
     return []
 
 
@@ -587,8 +611,12 @@ def pull_request(root, feature):
     if code != 0:
         raise ProgressError(f"no pull request: the push of the branch '{branch}' failed: {output}")
     tasks = "\n".join(f"- {t['id']}: {t['title']}" for t in data["tasks"])
-    body = (f"Feature `{feature}`, developed with the tdd-loop workflow. Spec: `specs/{feature}/spec.md`.\n\n"
+    body = (f"Feature `{feature}`, developed with the tdd-loop workflow.\n\n"
             f"{tasks}\n\nTest command: `{data['test_command']}`")
+    for name in ("spec.md", "summary.md"):  # They are not in the branch: the pull request shows them.
+        file = _file(root, feature).with_name(name)
+        if file.is_file():
+            body += "\n\n" + file.read_text(encoding="utf-8", errors="replace").strip()
     code, output = open_pull_request(root, branch, feature, body)
     if code != 0:
         raise ProgressError(f"the branch '{branch}' is pushed, but the pull request is not open: {output}")

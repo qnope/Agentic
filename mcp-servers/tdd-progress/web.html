@@ -6,8 +6,8 @@
 <title>TDD progress</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='3' cy='8' r='2.5' fill='%23257de0'/%3E%3Ccircle cx='8' cy='8' r='2.5' fill='%23f47230'/%3E%3Ccircle cx='13' cy='8' r='2.5' fill='%2300b894'/%3E%3C/svg%3E">
 <style>
-/* Layout: the agents at work now come first. Under them, one pipeline per feature, read left to right:
-   to do, developer, reviewer, real tester, done. A task is a card that moves from column to column. */
+/* Layout: the agents at work now come first. Under them, one block per project, with one pipeline per feature, read
+   left to right: to do, developer, reviewer, real tester, done. A task is a card that moves from column to column. */
 :root {
   color-scheme: light;
   --plane: #f2f4f7;
@@ -164,6 +164,14 @@ h2, .fold h4 {
   color: var(--ink-2);
 }
 .empty strong { display: block; color: var(--ink); font-size: 15px; font-weight: 600; }
+
+/* One project: its name, its root, then its features */
+.projects { display: flex; flex-direction: column; gap: 40px; }
+.projects:empty { display: none; }
+.project-head { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 16px;
+                padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.project-head h2 { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ink); overflow-wrap: anywhere; }
+.project-head .hint { color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
 
 /* One feature */
 .features { display: flex; flex-direction: column; gap: 28px; }
@@ -538,7 +546,7 @@ h2, .fold h4 {
       <div class="agents" id="agents" aria-live="polite"></div>
     </section>
 
-    <section class="features" id="features" aria-label="Features"></section>
+    <div class="projects" id="projects"></div>
 
     <section aria-labelledby="events-title">
       <div class="section-head"><h2 id="events-title">What changed</h2><span class="hint">since this page's server started</span></div>
@@ -600,9 +608,10 @@ const ICONS = {  // Constants of this page: the only HTML that is not built from
 const ROLE = {"tdd-developer": "Developer", "tdd-reviewer": "Reviewer", "tdd-real-tester": "Real tester"};
 const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const $ = id => document.getElementById(id);
-const cards = new Map();     // "<feature>/<task id>" -> the card of the task
+const cards = new Map();     // "<project>/<feature>/<task id>" -> the card of the task
 let people = new Map();      // what a card of "At work now" shows -> this card
-const features = new Map();  // feature name -> the parts of its block
+const projects = new Map();  // project name -> the parts of its block
+const features = new Map();  // "<project>/<feature>" -> the parts of its block
 let shown = "";              // the last snapshot that was drawn, without its time
 let round = 0;               // the number of snapshots drawn: a card of an older round is a task that is gone
 let clock = 0;               // seconds between the clock of the server and the clock of this page
@@ -671,8 +680,10 @@ function rejected(task) {
   return chip(`rejected ${plural(task.rejections, "time")}`, "back", task.state === "done" ? null : "alert");
 }
 
-function opens(card, feature, taskId) {  // A click on the card shows the reasoning of the agents of its task.
-  card.dataset.key = feature + "/" + taskId;
+// Two projects can have a feature of the same name: the project is in the name of a feature and in the key of a task.
+const nameOf = feature => feature.project + "/" + feature.feature;
+function opens(card, key) {  // A click on the card shows the reasoning of the agents of its task.
+  card.dataset.key = key;
   card.addEventListener("click", event => {
     // A click on a control of the card, or on a text to copy, does what it does there.
     if (!event.target.closest("summary, pre, button, a") && !getSelection().toString()) openReading(card.dataset.key);
@@ -693,8 +704,8 @@ function agentCard(agent) {
     el("div", "agent-head", avatar(kind.style || "dev", "busy"),
        el("div", "agent-name", el("strong", "mono", agent.agent), el("span", "does", kind.does)), timer(agent.since)),
     el("div", "agent-task", el("span", "id", agent.task), el("span", "title", agent.title)),
-    el("div", "chips", chip(agent.feature), rejected(agent), agent.worktree && chip(agent.worktree, "branch", "mono"),
-       runsButton(agent))), agent.feature, agent.task);
+    el("div", "chips", chip(agent.project + " / " + agent.feature), rejected(agent),
+       agent.worktree && chip(agent.worktree, "branch", "mono"), runsButton(agent))), nameOf(agent) + "/" + agent.task);
 }
 function drawAgents(snapshot) {
   const ready = snapshot.features.flatMap(feature => (feature.tasks || []).filter(task => task.state === "ready"));
@@ -703,7 +714,7 @@ function drawAgents(snapshot) {
   $("now-hint").textContent = working ? plural(working, "agent") : "";
   let rest = null;
   if (!snapshot.features.length)
-    rest = ["No feature yet", "The folder specs/ holds no progress.json. Start a feature with /tdd-elaborate."];
+    rest = ["No feature yet", `The folder ${snapshot.specs} holds no progress.json. Start a feature with /tdd-elaborate.`];
   else if (!working)
     rest = !tasksLeft ? ["No agent works", "Every task is done."]
       : ready.length ? ["No agent works now", `${plural(ready.length, "task")} can start.`]
@@ -718,7 +729,7 @@ function drawAgents(snapshot) {
     return card;
   };
   fill($("agents"),
-       ...snapshot.agents.map(agent => ({...agent, runs: runsOf(agent.feature, agent.task)}))
+       ...snapshot.agents.map(agent => ({...agent, runs: runsOf(nameOf(agent) + "/" + agent.task)}))
          .map(agent => keep(agent, () => agentCard(agent))),
        rest && el("div", "empty", el("strong", "", rest[0]), rest[1]));
   people = kept;
@@ -773,7 +784,7 @@ function featureBlock(feature) {
   return parts;
 }
 
-function rejectedTask(feature, task) {  // Each rejection of a task: who rejected which attempt, when, and why.
+function rejectedTask(key, task) {  // Each rejection of a task: who rejected which attempt, when, and why.
   const missing = task.rejections - task.comments.length;
   const block = el("article", "rejected-task",
     el("div", "rejected-head", el("div", "agent-task", el("span", "id", task.id), el("span", "title", task.title)),
@@ -789,7 +800,7 @@ function rejectedTask(feature, task) {  // Each rejection of a task: who rejecte
        }),
        missing > 0 && el("li", "comment none",
          `${plural(missing, "rejection")} of this task ${missing === 1 ? "has" : "have"} no comment in progress.json.`)));
-  block.dataset.key = feature + "/" + task.id;  // The button Reasoning opens the panel of this task.
+  block.dataset.key = key;  // The button Reasoning opens the panel of this task.
   return block;
 }
 
@@ -824,8 +835,8 @@ function fillCard(card, task) {
 }
 
 function drawFeature(feature) {
-  if (!features.has(feature.feature)) features.set(feature.feature, featureBlock(feature));
-  const parts = features.get(feature.feature), tasks = feature.tasks || [];
+  if (!features.has(nameOf(feature))) features.set(nameOf(feature), featureBlock(feature));
+  const parts = features.get(nameOf(feature)), tasks = feature.tasks || [];
   parts.name.textContent = feature.feature;
   parts.pill.textContent = feature.error ? "not readable" : feature.status;
   parts.pill.className = "pill " + (feature.status || "");
@@ -834,7 +845,7 @@ function drawFeature(feature) {
   if (feature.updated) parts.changed.dataset.updated = feature.updated;
   else { delete parts.changed.dataset.updated; parts.changed.textContent = ""; }
   parts.read.hidden = parts.digest.hidden = !feature.summary;
-  parts.summaryFile.textContent = `specs/${feature.feature}/summary.md`;
+  parts.summaryFile.textContent = `${feature.folder}/summary.md`;
   if (parts.summary.dataset.text !== (feature.summary || "")) {  // Redrawn only when it changes: a selection stays.
     parts.summary.dataset.text = feature.summary || "";
     fill(parts.summary, ...markdown(feature.summary || ""));
@@ -858,18 +869,14 @@ function drawFeature(feature) {
   for (const column of COLUMNS) parts.numbers[column.key].textContent = counts[column.key];
   const wanted = Object.fromEntries(COLUMNS.map(column => [column.key, []]));
   for (const task of tasks) {
-    const key = feature.feature + "/" + task.id;
-    if (!cards.has(key)) cards.set(key, opens(el("article"), feature.feature, task.id));
+    const key = nameOf(feature) + "/" + task.id;
+    if (!cards.has(key)) cards.set(key, opens(el("article"), key));
     const card = cards.get(key);
     fillCard(card, task);
     card.round = round;
     wanted[COLUMN_OF[task.state]].push(card);
   }
-  for (const column of COLUMNS) {  // Touch the page only where a card moved: an untouched card keeps its state.
-    const list = parts.lists[column.key];
-    if (wanted[column.key].some((card, index) => list.children[index] !== card) ||
-        list.children.length !== wanted[column.key].length) list.replaceChildren(...wanted[column.key]);
-  }
+  for (const column of COLUMNS) place(parts.lists[column.key], wanted[column.key]);
   const rejectedTasks = tasks.filter(task => task.rejections || task.comments.length);
   const rejections = rejectedTasks.reduce((sum, task) => sum + Math.max(task.rejections, task.comments.length), 0);
   parts.rejections.hidden = !rejectedTasks.length;
@@ -878,8 +885,27 @@ function drawFeature(feature) {
                                                           task.comments, (task.runs || []).length]));
   if (parts.rejected.dataset.said !== said) {  // Redrawn only when it changes: a text being selected stays selected.
     parts.rejected.dataset.said = said;
-    fill(parts.rejected, ...rejectedTasks.map(task => rejectedTask(feature.feature, task)));
+    fill(parts.rejected, ...rejectedTasks.map(task => rejectedTask(nameOf(feature) + "/" + task.id, task)));
   }
+  return parts.root;
+}
+
+function place(list, blocks) {  // Touch the page only where a block moved: an untouched block keeps its state.
+  if (blocks.some((block, index) => list.children[index] !== block) || list.children.length !== blocks.length)
+    list.replaceChildren(...blocks);
+}
+function drawProject(name, list) {  // One project: its name, its root, and its features, the newest first.
+  if (!projects.has(name)) {
+    const parts = {name: el("h2", "mono"), where: el("span", "hint mono"), list: el("div", "features")};
+    parts.root = el("section", "project", el("div", "project-head", parts.name, parts.where), parts.list);
+    projects.set(name, parts);
+  }
+  const parts = projects.get(name);
+  parts.name.textContent = name;
+  parts.root.setAttribute("aria-label", "Project " + name);
+  parts.where.textContent = [...new Set(list.map(feature => feature.root).filter(Boolean))].join(", ");
+  parts.where.title = "The project root";
+  place(parts.list, list.map(drawFeature));
   return parts.root;
 }
 
@@ -935,7 +961,7 @@ function markdown(text) {
 
 function drawEvents(events) {
   $("events").replaceChildren(...events.map(event => el("li", "",
-    el("time", "", hour(event.time)), el("span", "where mono", event.feature),
+    el("time", "", hour(event.time)), el("span", "where mono", event.project + " / " + event.feature),
     el("span", "what", event.task
       ? `${event.task} ${MOVES[event.from + ">" + event.to] || `went from ${event.from} to ${event.to}`}.`
       : "The feature is closed: every task is done and the tests pass."),
@@ -977,15 +1003,18 @@ function draw(snapshot) {
   last = snapshot;
   shown = JSON.stringify({...snapshot, time: 0});
   round += 1;
-  $("project").textContent = snapshot.project;
-  $("project").title = snapshot.root;
+  $("project").textContent = snapshot.specs;
+  $("project").title = "The folder that holds the features of every project";
   drawAgents(snapshot);
-  const blocks = snapshot.features.map(drawFeature);  // The newest feature first: the server gives this order.
+  // The newest feature first: the server gives this order. So the project of the newest feature comes first.
+  const groups = new Map();
+  for (const feature of snapshot.features) groups.set(feature.project, [...(groups.get(feature.project) || []), feature]);
+  const blocks = [...groups].map(([name, list]) => drawProject(name, list));
   for (const [key, card] of cards) if (card.round !== round) { card.remove(); cards.delete(key); }
-  const names = new Set(snapshot.features.map(feature => feature.feature));
+  const names = new Set(snapshot.features.map(nameOf));
   for (const name of [...features.keys()]) if (!names.has(name)) features.delete(name);
-  if (blocks.some((block, index) => $("features").children[index] !== block) ||
-      $("features").children.length !== blocks.length) $("features").replaceChildren(...blocks);
+  for (const name of [...projects.keys()]) if (!groups.has(name)) projects.delete(name);
+  place($("projects"), blocks);
   drawEvents(snapshot.events);
   glide(before);
   if (reading.key) drawReading();
@@ -994,11 +1023,11 @@ function draw(snapshot) {
 /* The panel of reasoning: what each agent of a task was told, said, thought and did, read from its transcript. */
 function findTask(key) {
   for (const feature of last?.features || [])
-    for (const task of feature.tasks || []) if (feature.feature + "/" + task.id === key) return [feature, task];
+    for (const task of feature.tasks || []) if (nameOf(feature) + "/" + task.id === key) return [feature, task];
   return [null, null];
 }
-function runsOf(feature, taskId) {
-  return findTask(feature + "/" + taskId)[1]?.runs || [];
+function runsOf(key) {
+  return findTask(key)[1]?.runs || [];
 }
 function openReading(key) {
   const changed = reading.key !== key;
@@ -1025,7 +1054,7 @@ function drawReading() {
   markPicked();
   if (!task) {
     fill($("drawer-title"), el("span", "title", reading.key));
-    $("drawer-sub").textContent = "This task is no longer in specs/.";
+    $("drawer-sub").textContent = `This task is no longer in ${last?.specs || "the folder of specs"}.`;
     fill($("runs"));
     fill($("drawer-body"));
     return;
@@ -1033,7 +1062,7 @@ function drawReading() {
   const runs = task.runs || [];
   if (!reading.picked || !runs.some(run => run.id === reading.run)) reading.run = runs.at(-1)?.id || null;
   fill($("drawer-title"), el("span", "id", task.id), el("span", "title", task.title));
-  $("drawer-sub").textContent = `${feature.feature} · ${task.status}` +
+  $("drawer-sub").textContent = `${feature.project} / ${feature.feature} · ${task.status}` +
     (runs.length ? ` · ${plural(runs.length, "agent run")}, oldest first` : "");
   const tabs = runs.map((run, index) => {
     const kind = AGENTS[run.agent]?.style || "";
@@ -1060,8 +1089,11 @@ function drawReading() {
     fill($("drawer-body"), el("div", "empty", el("strong", "", "No transcript for this task yet"),
       "An agent run is listed here when Claude Code starts the developer, the reviewer or the real tester of this task. " +
       "The page reads the transcripts that Claude Code writes in ~/.claude/projects/ and Cursor in ~/.cursor/projects/. " +
-      "It finds a run when the prompt " +
-      "of the agent names the task file: specs/" + feature.feature + "/tasks/" + task.id + ".md."));
+      (feature.root
+        ? `It looks in the folders of the project root ${feature.root}, and finds a run when the prompt of the agent ` +
+          `names the task file: ${feature.folder}/tasks/${task.id}.md.`
+        : "The progress file of this feature names no project root, so the page cannot find the transcripts of its " +
+          "agents. The tool writes the project root at the next move of a task.")));
     return;
   }
   drawRun(run, reading.loaded[run.id]);

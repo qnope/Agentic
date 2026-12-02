@@ -3,6 +3,7 @@
 
 Start it from the project root: `python3 mcp-servers/tdd-progress/server.py` (stdio).
 The project root is the current folder, or the `TDD_PROGRESS_ROOT` environment variable.
+The features of the project are in `~/specs/<project>/`: `<project>` is the name of the folder of the project root.
 Needs the official SDK: `pip install "mcp>=2"`.
 """
 import os
@@ -17,7 +18,8 @@ sys.dont_write_bytecode = True  # No __pycache__ in the project.
 import progress  # noqa: E402
 
 server = MCPServer("tdd-progress", log_level="WARNING", instructions=(
-    "Tracks the tasks of a feature in specs/<feature>/progress.json. "
+    "Tracks the tasks of a feature in ~/specs/<project>/<feature>/progress.json. <project> is the name of the "
+    "folder of the project root: the spec, the task files and the progress file are there, not in the project. "
     "A task goes new -> dev -> review -> real-testing -> done; "
     "a review or a real test can send it back to dev, with no limit. "
     "Each rejection is also kept as a comment: progress_review_comment for the reviewer, "
@@ -44,13 +46,14 @@ def call(operation, *arguments):
 
 @server.tool()
 def progress_create(feature: str, test_command: str, tasks: list[Task]) -> dict:
-    """Create specs/<feature>/progress.json with every task in status new.
+    """Create ~/specs/<project>/<feature>/progress.json with every task in status new.
 
     feature: kebab-case name. test_command: one shell command, run from the project
     root, that builds and runs all the tests and exits 0 only when they pass.
     tasks: each has an id (T1, T2, ...), a title and depends_on (ids of the tasks that
     must be done first). Refused: duplicate id, unknown dependency, dependency cycle,
-    a feature that has already started.
+    a feature that has already started, a feature of another project that has the same
+    folder name as this project.
     """
     return call(progress.create, feature, test_command, [task.model_dump() for task in tasks])
 
@@ -61,7 +64,9 @@ def progress_next(feature: str) -> dict:
 
     ready: new tasks whose dependencies are all done. dev, review, real-testing: tasks in progress.
     waiting: ids of new tasks with an unfinished dependency. finished: true when every task is done.
-    test_command: the command that runs all the tests. A task in progress that has
+    test_command: the command that runs all the tests. folder: the full path of the folder of the
+    feature, which holds spec.md, the task files, the evidence of the real tests and summary.md.
+    Each task has path, the full path of its task file. A task in progress that has
     worktree is developed, reviewed and really tested in that folder, not in the project root.
     """
     return call(progress.next_tasks, feature)
@@ -129,7 +134,8 @@ def progress_summary(feature: str) -> dict:
     the start of the task to done; seconds_by_status: the time in dev, review and real-testing; both
     null when the task is not done or its history misses a move. review_comments and user_comments:
     why the reviewer and the real tester rejected it, oldest first. table: the same numbers as a
-    Markdown table, and the total time of the feature. Copy table as it is.
+    Markdown table, and the total time of the feature. Copy table as it is. folder: the full path
+    of the folder of the feature, where summary.md goes.
     """
     return call(progress.summary, feature)
 
@@ -138,7 +144,8 @@ def progress_summary(feature: str) -> dict:
 def progress_pull_request(feature: str) -> dict:
     """Close a finished feature, push its branch and open its pull request.
 
-    The result has branch and url. Refused, with the reason, when: a task is not done,
+    The text of the pull request shows spec.md and summary.md of the feature: they are not in
+    the branch. The result has branch and url. Refused, with the reason, when: a task is not done,
     the test command fails, the project is not on a branch of a git repository, the
     branch is the default branch of the remote origin, the push fails, or the GitHub
     command line `gh` cannot open the pull request.

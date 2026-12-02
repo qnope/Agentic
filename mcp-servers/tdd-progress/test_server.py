@@ -33,7 +33,11 @@ class ServerTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        environment = patch.dict(os.environ, {"TDD_PROGRESS_ROOT": folder.name})
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.specs = Path(folder.name) / "specs" / self.root.resolve().name  # The features of the project, in the home.
+        environment = patch.dict(os.environ, {"TDD_PROGRESS_ROOT": str(self.root), "HOME": folder.name,
+                                              "USERPROFILE": folder.name})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -70,7 +74,7 @@ class ServerTest(unittest.TestCase):
                 "  T1    done    0           Reject an empty password",
                 "  T2    new     0           Lock after 3 failures",
             ])
-        stored = json.loads((self.root / "specs" / "login" / "progress.json").read_text())
+        stored = json.loads((self.specs / "login" / "progress.json").read_text())
         self.assertEqual([task["status"] for task in stored["tasks"]], ["done", "new"])
         self.assertEqual(json.loads(text(results[5]))["commit"], "")
 
@@ -92,7 +96,7 @@ class ServerTest(unittest.TestCase):
                          (1, rejected, failed))
         self.assertIn("| T1 | Reject an empty password | 1 | unknown |", json.loads(text(results[5]))["table"])
         self.assertIn("empty", text(results[6]))
-        stored = json.loads((self.root / "specs" / "login" / "progress.json").read_text())
+        stored = json.loads((self.specs / "login" / "progress.json").read_text())
         self.assertEqual((len(stored["review_comments"]), len(stored["user_comments"])), (1, 1))
 
     def test_refused_move_returns_the_reason(self):
@@ -114,7 +118,7 @@ class ServerTest(unittest.TestCase):
         names, results = asyncio.run(session(process, [("progress_create", CREATE)]))
         self.assertEqual(len(names), 8)
         self.assertFalse(results[0].is_error)
-        self.assertTrue((self.root / "specs" / "login" / "progress.json").exists())
+        self.assertTrue((self.specs / "login" / "progress.json").exists())
 
     def test_the_server_process_leaves_no_bytecode_in_the_project(self):
         folder = self.root / "mcp-servers" / "tdd-progress"
