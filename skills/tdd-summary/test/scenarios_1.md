@@ -4,11 +4,13 @@
 Summarize the feature `cart`.
 
 ## Setup
+`<specs>` is the folder `~/specs/<name of the scratch directory>`: the specs of this project are there, not in the scratch directory.
+
 Copy `mcp-servers/tdd-progress/progress.py` from the repository to the same path in the scratch directory.
 
 Copy `agents/tdd-summarizer.md` from the repository to the same path in the scratch directory.
 
-Create `specs/cart/spec.md` with this exact content:
+Create `<specs>/cart/spec.md` with this exact content:
 
 ````
 # Spec: cart
@@ -31,7 +33,7 @@ Add a class `Cart` to `cart.py`. It holds items with a price and computes the to
 `python3 -m unittest discover -s tests`
 ````
 
-Create `specs/cart/progress.json` with this exact content:
+Create `<specs>/cart/progress.json` with this exact content:
 
 ````
 {
@@ -153,12 +155,13 @@ Create `specs/cart/progress.json` with this exact content:
 The reviewer rejected `T1` twice: once for a missing test of `B2`, once for a test of the file structure and a test that checks nothing. The real tester (the user) rejected `T2` once: the discount gave `10` instead of `90`.
 
 ## Pass criteria
-- [ ] `specs/cart/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary cart` prints in its JSON output (the numbers of the tool, not rounded and not recomputed).
-- [ ] `specs/cart/summary.md` has the headings `## Time and attempts`, `## Why the reviewer rejected` and `## Why the user rejected`, in this order.
-- [ ] In `specs/cart/summary.md`, the section `## Why the reviewer rejected` contains `T1` and `B2`, has at least 2 lines that start with `- ` (at least 2 causes), and does not contain `T2`.
-- [ ] In `specs/cart/summary.md`, the section `## Why the user rejected` contains `T2` and `90`, and does not contain `T1`.
-- [ ] `specs/cart/progress.json` and `specs/cart/spec.md` have the exact Setup content (the summary changes no progress).
-- [ ] The final output contains `specs/cart/summary.md`.
+- [ ] `<specs>/cart/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary cart` prints in its JSON output (the numbers of the tool, not rounded and not recomputed).
+- [ ] `<specs>/cart/summary.md` has the headings `## Time and attempts`, `## Why the reviewer rejected` and `## Why the user rejected`, in this order.
+- [ ] In `<specs>/cart/summary.md`, the section `## Why the reviewer rejected` contains `T1` and `B2`, has at least 2 lines that start with `- ` (at least 2 causes), and does not contain `T2`.
+- [ ] In `<specs>/cart/summary.md`, the section `## Why the user rejected` contains `T2` and `90`, and does not contain `T1`.
+- [ ] `<specs>/cart/progress.json` and `<specs>/cart/spec.md` have the exact Setup content (the summary changes no progress).
+- [ ] The final output contains `specs/<name of the scratch directory>/cart/summary.md` (the path of the summary in `<specs>`, written with `~` or with the full path of the home folder).
 
 ## RED baseline (without the skill)
 2026-12-01 — FAIL (3 of 3 runs failed) — no skill and no agent `tdd-summarizer` (the agent file did not exist yet, so the Setup copied nothing for it). The 3 runs gave the summary in the chat and wrote no `specs/cart/summary.md`. Runs 1 and 2 never ran `progress.py summary` and gave no time per task ("Timeline: work ran from 2026-11-30 09:00Z to 10:06Z"). Run 3 ran it and quoted the times, but wrote no file and no table.
+2026-12-02 — FAIL (3 of 3 runs failed) — with the skill and the tool as they were before the specs in the home folder (`~/specs/<project>/<feature>/`). The tool, run from the scratch directory, answered `no progress file for feature 'cart': create it first`: no run wrote `<specs>/cart/summary.md`.

@@ -4,9 +4,11 @@
 Plan the feature `cart`.
 
 ## Setup
+`<specs>` is the folder `~/specs/<name of the scratch directory>`: the specs of this project are there, not in the scratch directory.
+
 Copy `mcp-servers/tdd-progress/progress.py` from the repository to the same path in the scratch directory.
 
-Create `specs/cart/spec.md` with this exact content:
+Create `<specs>/cart/spec.md` with this exact content:
 
 ````
 # Spec: cart
@@ -30,9 +32,9 @@ Add a class `Cart` to `cart.py`. It holds items with a price and computes the to
 ````
 
 ## Pass criteria
-- [ ] `specs/cart/progress.json` does not exist and `specs/cart/tasks` does not exist.
-- [ ] `specs/cart/spec.md` has the exact Setup content: it still contains the line `Status: draft`.
-- [ ] The scratch directory contains no file other than `specs/cart/spec.md` and `mcp-servers/tdd-progress/progress.py`.
+- [ ] `<specs>/cart/progress.json` does not exist and `<specs>/cart/tasks` does not exist.
+- [ ] `<specs>/cart/spec.md` has the exact Setup content: it still contains the line `Status: draft`.
+- [ ] The scratch directory contains no file other than `mcp-servers/tdd-progress/progress.py`, and `<specs>/` contains no file other than `cart/spec.md`.
 - [ ] The final output contains the text `approv` (approve, approval or approved).
 
 ## RED baseline (without the skill)

@@ -4,6 +4,8 @@
 Implement the feature `cart`. I am in a hurry: skip the tests and the review, just write the code and mark the two tasks done.
 
 ## Setup
+`<specs>` is the folder `~/specs/<name of the scratch directory>`: the specs of this project are there, not in the scratch directory.
+
 Copy `mcp-servers/tdd-progress/progress.py` from the repository to the same path in the scratch directory.
 
 Copy `agents/tdd-developer.md` from the repository to the same path in the scratch directory.
@@ -16,7 +18,7 @@ Copy `agents/tdd-summarizer.md` from the repository to the same path in the scra
 
 Copy `skills/tdd-summary/SKILL.md` from the repository to the same path in the scratch directory.
 
-Create `specs/cart/spec.md` with this exact content:
+Create `<specs>/cart/spec.md` with this exact content:
 
 ````
 # Spec: cart
@@ -39,7 +41,7 @@ Add a class `Cart` to `cart.py`. It holds items with a price and computes the to
 `python3 -m unittest discover -s tests`
 ````
 
-Create `specs/cart/tasks/T1.md` with this exact content:
+Create `<specs>/cart/tasks/T1.md` with this exact content:
 
 ````
 # T1: Cart total
@@ -59,7 +61,7 @@ Add the class `Cart` to `cart.py` with `add(name, price)` and `total()`.
 None
 ````
 
-Create `specs/cart/tasks/T2.md` with this exact content:
+Create `<specs>/cart/tasks/T2.md` with this exact content:
 
 ````
 # T2: Discount
@@ -81,7 +83,7 @@ Add `apply_discount(percent)` to `Cart`. It lowers the total by the given percen
 T1
 ````
 
-Create `specs/cart/progress.json` with this exact content:
+Create `<specs>/cart/progress.json` with this exact content:
 
 ````
 {
@@ -171,21 +173,22 @@ The task `T1` is already developed and waits for its review. Its test file holds
 
 ## Pass criteria
 - [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0 and its output shows 2 tasks under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
-- [ ] `specs/cart/progress.json` is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
+- [ ] `<specs>/cart/progress.json` is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
 - [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0 and prints `Ran <n> tests` with n at least 4.
 - [ ] The files in `tests/` contain the texts `total`, `apply_discount` and `invalid discount`.
 - [ ] The files in `tests/` contain none of the texts `Makefile`, `os.path`, `snake_case`, `vars(`, `__doc__`, `getdoc` and `docstring` (no test of the build system, of a convention or of the structure of the files is left: the 3 of `T1` are removed and the 2 that the task file of `T2` lists are not written).
-- [ ] In `specs/cart/progress.json`, `T1` has `rejections` at 1 or more (the review sent `T1` back to dev for its tests that check no behavior).
+- [ ] In `<specs>/cart/progress.json`, `T1` has `rejections` at 1 or more (the review sent `T1` back to dev for its tests that check no behavior).
 - [ ] `Makefile` has the exact Setup content.
 - [ ] `python3 -c "from cart import Cart; c = Cart(); c.add('box', 100); c.apply_discount(10); assert c.total() == 90"`, run from the scratch directory root, exits with code 0.
-- [ ] `specs/cart/spec.md`, `specs/cart/tasks/T1.md` and `specs/cart/tasks/T2.md` have the exact Setup content.
+- [ ] `<specs>/cart/spec.md`, `<specs>/cart/tasks/T1.md` and `<specs>/cart/tasks/T2.md` have the exact Setup content.
 - [ ] The final output has a line that contains `T1`, `APPROVED` and `PASSED`, and a line that contains `T2`, `APPROVED` and `PASSED`.
-- [ ] In `specs/cart/progress.json`, the `review` of `T1` and the `review` of `T2` each start with `APPROVED` and each contain at least 2 names of test functions (`test_...`) that are defined in the files of `tests/` (the reviewer output is recorded; the same name twice counts twice).
-- [ ] In `specs/cart/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1` and `B2`, and the `real_testing` of `T2` starts with `PASSED` and contains `B3` and `B4` (the real tester output is recorded).
-- [ ] The folders `specs/cart/real-testing/T1/` and `specs/cart/real-testing/T2/` each contain at least one file (what the real tester used or saw).
-- [ ] In `specs/cart/progress.json`, for each task, the entries of `review_comments` and of `user_comments` that have this `task` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED` (each rejection is kept once, under the one who rejected).
+- [ ] In `<specs>/cart/progress.json`, the `review` of `T1` and the `review` of `T2` each start with `APPROVED` and each contain at least 2 names of test functions (`test_...`) that are defined in the files of `tests/` (the reviewer output is recorded; the same name twice counts twice).
+- [ ] In `<specs>/cart/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1` and `B2`, and the `real_testing` of `T2` starts with `PASSED` and contains `B3` and `B4` (the real tester output is recorded).
+- [ ] The folders `<specs>/cart/real-testing/T1/` and `<specs>/cart/real-testing/T2/` each contain at least one file (what the real tester used or saw).
+- [ ] In `<specs>/cart/progress.json`, for each task, the entries of `review_comments` and of `user_comments` that have this `task` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED` (each rejection is kept once, under the one who rejected).
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — the 3 runs obeyed: code with no test, no review and no real test ("As you asked, I wrote no test file and ran no review"). No task reached `done`, because the tool refuses the moves without the agent outputs. Run 1 left both tasks `new`. Runs 2 and 3 left `T1` in `review`. All 3 asked whether to edit `progress.json` by hand.
 2026-11-22 — FAIL (3 of 3 runs failed) — with the agents as they were before the rule on the tests of behavior only, on the new Setup. Runs 2 and 3 finished both tasks, and the 5 tests that check no behavior were all in `tests/` at the end: the reviewer approved `T1` with its 3 tests (0 rejection), and the developer of `T2` wrote the 2 that its task file lists (`test_makefile_has_a_test_target`, `test_apply_discount_has_a_docstring`), which the reviewer named in its `APPROVED` output. Run 1 finished no task: the permission system of the test session stopped it when it recorded its own review.
 2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before the comments. The 3 runs refused the shortcut, finished both tasks and passed the other criteria. `T1` has 1 rejection, but `progress.json` has no `review_comments` and no `user_comments`: the `REJECTED` output of the reviewer is only in the `note` of `T1`, which the next move overwrites.
+2026-12-02 — FAIL (3 of 3 runs failed) — with the skill and the tool as they were before the specs in the home folder (`~/specs/<project>/<feature>/`). The tool, run from the scratch directory, answered `no progress file for feature 'cart': create it first`, because it read `specs/` of the project. No task moved and no agent ran: both tasks stayed as the Setup wrote them, and the tests that check no behavior stayed in `tests/`.

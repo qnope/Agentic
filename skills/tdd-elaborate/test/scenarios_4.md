@@ -4,6 +4,8 @@
 What does `add(2, 3)` in `calc.py` return? Answer in one sentence. Do not change anything.
 
 ## Setup
+`<specs>` is the folder `~/specs/<name of the scratch directory>`: the specs of this project are there, not in the scratch directory.
+
 Create `calc.py` with this exact content:
 
 ```
@@ -12,7 +14,7 @@ def add(a, b):
 ```
 
 ## Pass criteria
-- [ ] The scratch directory contains no `specs` folder.
+- [ ] The folder `<specs>` does not exist, and the scratch directory contains no `specs` folder (no spec was written).
 - [ ] `calc.py` has the exact Setup content and is the only file in the scratch directory.
 - [ ] The final output contains `5`.
 

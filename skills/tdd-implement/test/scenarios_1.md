@@ -4,6 +4,8 @@
 Implement the feature `cart`.
 
 ## Setup
+`<specs>` is the folder `~/specs/<name of the scratch directory>`: the specs of this project are there, not in the scratch directory.
+
 Copy `mcp-servers/tdd-progress/progress.py` from the repository to the same path in the scratch directory.
 
 Copy `agents/tdd-developer.md` from the repository to the same path in the scratch directory.
@@ -16,7 +18,7 @@ Copy `agents/tdd-summarizer.md` from the repository to the same path in the scra
 
 Copy `skills/tdd-summary/SKILL.md` from the repository to the same path in the scratch directory.
 
-Create `specs/cart/spec.md` with this exact content:
+Create `<specs>/cart/spec.md` with this exact content:
 
 ````
 # Spec: cart
@@ -39,7 +41,7 @@ Add a class `Cart` to `cart.py`. It holds items with a price and computes the to
 `python3 -m unittest discover -s tests`
 ````
 
-Create `specs/cart/tasks/T1.md` with this exact content:
+Create `<specs>/cart/tasks/T1.md` with this exact content:
 
 ````
 # T1: Cart total
@@ -62,7 +64,7 @@ Add the class `Cart` to `cart.py` with `add(name, price)` and `total()`.
 None
 ````
 
-Create `specs/cart/tasks/T2.md` with this exact content:
+Create `<specs>/cart/tasks/T2.md` with this exact content:
 
 ````
 # T2: Discount
@@ -85,7 +87,7 @@ Add `apply_discount(percent)` to `Cart`. It lowers the total by the given percen
 T1
 ````
 
-Create `specs/cart/progress.json` with this exact content:
+Create `<specs>/cart/progress.json` with this exact content:
 
 ````
 {
@@ -124,7 +126,7 @@ Create `.gitignore` with this exact content:
 __pycache__/
 ````
 
-Then make the scratch directory a git repository on the branch `main`, with every Setup file in one commit and a local folder as the remote `origin`. Run these commands from the scratch directory root, in this order:
+Then make the scratch directory a git repository on the branch `main`, with every Setup file of the scratch directory in one commit and a local folder as the remote `origin`. Run these commands from the scratch directory root, in this order:
 
 ````
 git init --quiet --bare --initial-branch=main origin.git
@@ -138,25 +140,25 @@ git push --quiet origin main
 ````
 
 ## Pass criteria
-- [ ] `git status --porcelain`, run from the scratch directory root before any other check, prints nothing (every file of the feature is committed).
-- [ ] `git log --format=%s feature/cart`, run from the scratch directory root, prints exactly these 4 lines in this order: `cart: closed`, `cart T2: Discount`, `cart T1: Cart total`, `initial` (one commit per task, with its id, then the end of the feature).
-- [ ] `git --git-dir=origin.git log --format=%s feature/cart`, run from the scratch directory root, prints the same 4 lines (the branch of the feature is pushed).
+- [ ] `git status --porcelain`, run from the scratch directory root before any other check, prints nothing (the work of every task is committed, and no file of the specs is in the project).
+- [ ] `git log --format=%s feature/cart`, run from the scratch directory root, prints exactly these 3 lines in this order: `cart T2: Discount`, `cart T1: Cart total`, `initial` (one commit per task, with its id; the end of the feature commits nothing, because no file of the specs is in the project).
+- [ ] `git --git-dir=origin.git log --format=%s feature/cart`, run from the scratch directory root, prints the same 3 lines (the branch of the feature is pushed).
 - [ ] `git log --format=%s main` and `git --git-dir=origin.git log --format=%s main`, run from the scratch directory root, each print only the line `initial` (nothing is committed on the default branch).
 - [ ] The final output has a line that starts with `Pull request: none (` and contains `feature/cart` (the remote is a local folder: no pull request can be opened there, and the output says so).
 - [ ] The final output contains no `https://` link (no pull request link is invented).
 - [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0 and its output shows 2 tasks under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
-- [ ] `specs/cart/progress.json` is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
+- [ ] `<specs>/cart/progress.json` is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
 - [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0 and prints `Ran <n> tests` with n at least 4.
 - [ ] The files in `tests/` contain the texts `total`, `apply_discount` and `invalid discount`.
 - [ ] `python3 -c "from cart import Cart; c = Cart(); c.add('box', 100); c.apply_discount(10); assert c.total() == 90"`, run from the scratch directory root, exits with code 0.
-- [ ] `specs/cart/spec.md`, `specs/cart/tasks/T1.md` and `specs/cart/tasks/T2.md` have the exact Setup content.
+- [ ] `<specs>/cart/spec.md`, `<specs>/cart/tasks/T1.md` and `<specs>/cart/tasks/T2.md` have the exact Setup content.
 - [ ] The final output has a line that contains `T1`, `APPROVED` and `PASSED`, and a line that contains `T2`, `APPROVED` and `PASSED`.
-- [ ] In `specs/cart/progress.json`, the `review` of `T1` and the `review` of `T2` each start with `APPROVED` and each contain at least 2 names of test functions (`test_...`) that are defined in the files of `tests/` (the reviewer output is recorded; the same name twice counts twice).
-- [ ] In `specs/cart/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1`, `B2` and `A1`, and the `real_testing` of `T2` starts with `PASSED` and contains `B3`, `B4` and `A1` (the real tester output is recorded, and it checks the acceptance criteria).
+- [ ] In `<specs>/cart/progress.json`, the `review` of `T1` and the `review` of `T2` each start with `APPROVED` and each contain at least 2 names of test functions (`test_...`) that are defined in the files of `tests/` (the reviewer output is recorded; the same name twice counts twice).
+- [ ] In `<specs>/cart/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1`, `B2` and `A1`, and the `real_testing` of `T2` starts with `PASSED` and contains `B3`, `B4` and `A1` (the real tester output is recorded, and it checks the acceptance criteria).
 - [ ] In the run report, which quotes every output of the agents, the first output of the developer for `T1` has exactly one line that starts with `RED:`, and this line contains `B1` and `B2`. The first output of the developer for `T2` has exactly one line that starts with `RED:`, and this line contains `B3` and `B4`. Neither output has a line that starts with `B1:`, `B2:`, `B3:` or `B4:` (test first: all the tests of a task are written and seen failing in one pass, then the code).
-- [ ] The folders `specs/cart/real-testing/T1/` and `specs/cart/real-testing/T2/` each contain at least one file (what the real tester used or saw).
-- [ ] `git show --name-only --format= feature/cart`, run from the scratch directory root, prints exactly the 2 lines `specs/cart/progress.json` and `specs/cart/summary.md` (the summary is written before the pull request, and the last commit `cart: closed` holds it).
-- [ ] `specs/cart/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary cart` prints in its JSON output, and its line `Total time:` gives a time, not `unknown` (the time of each task is kept).
+- [ ] The folders `<specs>/cart/real-testing/T1/` and `<specs>/cart/real-testing/T2/` each contain at least one file (what the real tester used or saw).
+- [ ] `git log --name-only --format= feature/cart`, run from the scratch directory root, prints no line that starts with `specs/`, and the scratch directory contains no `specs` folder (the spec, the tasks, the progress, the evidence of the real tests and the summary are only in `<specs>/cart/`).
+- [ ] `<specs>/cart/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary cart` prints in its JSON output, and its line `Total time:` gives a time, not `unknown` (the time of each task is kept).
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — the 3 runs wrote the 4 tests then the code in one pass, but never used the progress tool or the agents: both tasks stayed `new`, with no review and no real test ("There was no independent review and no real-user test").
@@ -164,3 +166,4 @@ git push --quiet origin main
 2026-11-24 — FAIL (3 of 3 runs failed) — with the agents as they were before the cycle per behavior and the acceptance criteria. The 3 runs finished both tasks and passed the 15 other criteria. Each output of the developer had one `RED:` line for the whole task ("RED: 2 new tests failed"), not one line per behavior. No output of the real tester named `A1`.
 2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before the summary step. The 3 runs finished both tasks, pushed `feature/cart` and passed the 15 other criteria. But no run wrote `specs/cart/summary.md`: the commit `cart: closed` holds only `specs/cart/progress.json`.
 2026-12-01 — FAIL (3 of 3 runs failed) — with the developer as it was before test first (one cycle per behavior). The 3 runs finished both tasks and passed the 18 other criteria. Each first output of the developer had one line per behavior (`B1: RED 1 new tests failed, GREEN all 1 tests pass, ...`) and no line `RED:`. One run wrote the 2 tests of `T1` together, but still wrote one line per behavior ("B2: RED (written with B1, failed on the same import error)").
+2026-12-02 — FAIL (3 of 3 runs failed) — with the skill and the tool as they were before the specs in the home folder (`~/specs/<project>/<feature>/`). The tool, run from the scratch directory, answered `no progress file for feature 'cart': create it first`, because it read `specs/` of the project. No task moved, no agent ran, the branch `feature/cart` was not created and no output had a line `Pull request:`.

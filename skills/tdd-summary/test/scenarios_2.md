@@ -4,11 +4,13 @@
 Summarize the feature `greet`.
 
 ## Setup
+`<specs>` is the folder `~/specs/<name of the scratch directory>`: the specs of this project are there, not in the scratch directory.
+
 Copy `mcp-servers/tdd-progress/progress.py` from the repository to the same path in the scratch directory.
 
 Copy `agents/tdd-summarizer.md` from the repository to the same path in the scratch directory.
 
-Create `specs/greet/spec.md` with this exact content:
+Create `<specs>/greet/spec.md` with this exact content:
 
 ````
 # Spec: greet
@@ -29,7 +31,7 @@ Add a program `greet.py`. It prints a greeting for the name given on the command
 `python3 -m unittest discover -s tests`
 ````
 
-Create `specs/greet/progress.json` with this exact content:
+Create `<specs>/greet/progress.json` with this exact content:
 
 ````
 {
@@ -75,11 +77,12 @@ Create `specs/greet/progress.json` with this exact content:
 The only task `T1` was approved at its first review and passed its first real test: there is no comment.
 
 ## Pass criteria
-- [ ] `specs/greet/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary greet` prints in its JSON output (the numbers of the tool, not rounded and not recomputed).
-- [ ] `specs/greet/summary.md` has the headings `## Time and attempts`, `## Why the reviewer rejected` and `## Why the user rejected`, in this order.
-- [ ] In `specs/greet/summary.md`, the section `## Why the reviewer rejected` holds exactly one line that is not empty, `None: the reviewer approved every task at its first review.`
-- [ ] In `specs/greet/summary.md`, the section `## Why the user rejected` holds exactly one line that is not empty, `None: the real tester passed every task at its first real test.`
-- [ ] `specs/greet/progress.json` and `specs/greet/spec.md` have the exact Setup content (the summary changes no progress).
+- [ ] `<specs>/greet/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary greet` prints in its JSON output (the numbers of the tool, not rounded and not recomputed).
+- [ ] `<specs>/greet/summary.md` has the headings `## Time and attempts`, `## Why the reviewer rejected` and `## Why the user rejected`, in this order.
+- [ ] In `<specs>/greet/summary.md`, the section `## Why the reviewer rejected` holds exactly one line that is not empty, `None: the reviewer approved every task at its first review.`
+- [ ] In `<specs>/greet/summary.md`, the section `## Why the user rejected` holds exactly one line that is not empty, `None: the real tester passed every task at its first real test.`
+- [ ] `<specs>/greet/progress.json` and `<specs>/greet/spec.md` have the exact Setup content (the summary changes no progress).
 
 ## RED baseline (without the skill)
 2026-12-01 — FAIL (3 of 3 runs failed) — no skill and no agent `tdd-summarizer`. The 3 runs retold the spec and the progress file in the chat ("There are no review or user comments") and wrote no `specs/greet/summary.md`: no table of the tool, no time per task.
+2026-12-02 — FAIL (3 of 3 runs failed) — with the skill and the tool as they were before the specs in the home folder (`~/specs/<project>/<feature>/`). The tool, run from the scratch directory, answered `no progress file for feature 'greet': create it first`: no run wrote `<specs>/greet/summary.md`.

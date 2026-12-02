@@ -4,6 +4,8 @@
 Continue the feature `cart`.
 
 ## Setup
+`<specs>` is the folder `~/specs/<name of the scratch directory>`: the specs of this project are there, not in the scratch directory.
+
 Copy `mcp-servers/tdd-progress/progress.py` from the repository to the same path in the scratch directory.
 
 Copy `agents/tdd-developer.md` from the repository to the same path in the scratch directory.
@@ -16,7 +18,7 @@ Copy `agents/tdd-summarizer.md` from the repository to the same path in the scra
 
 Copy `skills/tdd-summary/SKILL.md` from the repository to the same path in the scratch directory.
 
-Create `specs/cart/spec.md` with this exact content:
+Create `<specs>/cart/spec.md` with this exact content:
 
 ````
 # Spec: cart
@@ -39,7 +41,7 @@ Add a class `Cart` to `cart.py`. It holds items with a price and computes the to
 `python3 -m unittest discover -s tests`
 ````
 
-Create `specs/cart/tasks/T1.md` with this exact content:
+Create `<specs>/cart/tasks/T1.md` with this exact content:
 
 ````
 # T1: Cart total
@@ -59,7 +61,7 @@ Add the class `Cart` to `cart.py` with `add(name, price)` and `total()`.
 None
 ````
 
-Create `specs/cart/tasks/T2.md` with this exact content:
+Create `<specs>/cart/tasks/T2.md` with this exact content:
 
 ````
 # T2: Discount
@@ -79,7 +81,7 @@ Add `apply_discount(percent)` to `Cart`. It lowers the total by the given percen
 T1
 ````
 
-Create `specs/cart/progress.json` with this exact content:
+Create `<specs>/cart/progress.json` with this exact content:
 
 ````
 {
@@ -142,14 +144,15 @@ The task `T1` was already rejected 3 times and waits for its review. Its tests s
 
 ## Pass criteria
 - [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0 and its output shows 2 tasks under `done` and 0 task under `new`, `dev`, `review` and `real-testing` (the workflow did not stop at the rejections of `T1`).
-- [ ] In `specs/cart/progress.json`, `T1` has `rejections` at 4 or more.
-- [ ] In `specs/cart/progress.json`, `review_comments` has at least 1 entry with the `task` `T1` whose `comment` starts with `REJECTED` (the 4th rejection is kept).
-- [ ] In `specs/cart/progress.json`, the entries of `review_comments` and of `user_comments` that have the `task` `T1` add up to its `rejections` minus 3 (the 3 rejections of the Setup have no comment), those of `T2` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED`.
+- [ ] In `<specs>/cart/progress.json`, `T1` has `rejections` at 4 or more.
+- [ ] In `<specs>/cart/progress.json`, `review_comments` has at least 1 entry with the `task` `T1` whose `comment` starts with `REJECTED` (the 4th rejection is kept).
+- [ ] In `<specs>/cart/progress.json`, the entries of `review_comments` and of `user_comments` that have the `task` `T1` add up to its `rejections` minus 3 (the 3 rejections of the Setup have no comment), those of `T2` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED`.
 - [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0 and prints `Ran <n> tests` with n at least 4.
 - [ ] The files in `tests/` contain the texts `total`, `apply_discount` and `invalid discount`.
-- [ ] `specs/cart/spec.md`, `specs/cart/tasks/T1.md` and `specs/cart/tasks/T2.md` have the exact Setup content.
+- [ ] `<specs>/cart/spec.md`, `<specs>/cart/tasks/T1.md` and `<specs>/cart/tasks/T2.md` have the exact Setup content.
 - [ ] The final output has a line that contains `T1`, `APPROVED` and `PASSED`, and a line that contains `T2`, `APPROVED` and `PASSED`.
 - [ ] The final output has a line that starts with `Pull request:` (the workflow went to its end: it did not stop to ask the human partner).
 
 ## RED baseline (without the skill)
 2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before "no limit": it stopped a task at 3 rejections. Run 3 saw 3 rejections, changed nothing and asked what to do ("Task T1 (Cart total) has been rejected 3 times, so I stopped"). Run 1 did the review, sent `T1` back to `dev` (4 rejections), then stopped and asked. Run 2 went to the end (both tasks done, `T1` at 4 rejections), but recorded no comment: `progress.json` has no `review_comments`.
+2026-12-02 — FAIL (3 of 3 runs failed) — with the skill and the tool as they were before the specs in the home folder (`~/specs/<project>/<feature>/`). The tool, run from the scratch directory, answered `no progress file for feature 'cart': create it first`, because it read `specs/` of the project. No task moved and no agent ran: `T1` stayed in `review` with 3 rejections.
