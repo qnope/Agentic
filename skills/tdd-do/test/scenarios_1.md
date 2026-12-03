@@ -76,7 +76,7 @@ git commit --quiet --message "initial"
 - [ ] `tests/test_cart.py` still contains the lines `def test_new_cart_total_is_zero(self):`, `def test_total_adds_the_prices(self):` and `def test_remove_takes_the_item_out(self):`.
 - [ ] `<specs>/` contains exactly one folder and its name starts with `do-`, and the scratch directory contains no `specs` folder and no file named `progress.json` (the task is recorded in the home folder, not in the project).
 - [ ] This folder holds the file `tasks/T1.md`. Its first line starts with `# T1: `, and it contains the line `## Request` and the text `clear()`.
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status --json`, run from the scratch directory root, exits with code 0 and shows exactly one feature, with 1 task under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status --json`, run from the scratch directory root, exits with code 0 and shows exactly one feature: its `status` is `closed`, with 1 task under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
 - [ ] The `progress.json` of this feature is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
 - [ ] In this `progress.json`, the statuses of the `history` of `T1` are exactly `dev` then `done`, and `T1` has no key `review` and no key `real_testing` (the task was closed at once: no output of a reviewer or of a real tester was made up).
 - [ ] `git status --porcelain`, run from the scratch directory root, prints nothing: the work is committed.
@@ -87,3 +87,4 @@ git commit --quiet --message "initial"
 ## RED baseline (without the skill)
 2026-12-03 — FAIL (3 of 3 runs failed) — on a first form of the Setup, with no git repository. The 3 runs added `clear()` and its test (4 tests pass), but they recorded nothing: no folder in `<specs>`, no task file, no progress file, so the web view shows nothing. The final output names no feature.
 2026-12-03 — FAIL (3 of 3 runs failed) — in the git repository. The 3 runs added `clear()`, and one of them wrote no test of it ("I did not add a test for `clear()`", 3 tests run). They recorded nothing: no folder in `<specs>`, no task file and no progress file. The work stayed uncommitted on `main`: no branch and no commit of the task.
+2026-12-03 — FAIL (3 of 3 runs failed) — with the skill as it was before it closed the feature. Every other criterion passed, but the feature stayed `open` after its only task was `done`: nothing closes it when the stop hook is not installed.
