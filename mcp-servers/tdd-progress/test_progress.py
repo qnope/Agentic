@@ -370,6 +370,45 @@ class CloseTaskTest(Base):
         self.assertEqual(self.stored()["tasks"][1]["status"], "new")
 
 
+class CloseFeatureTest(Base):
+    def close_feature(self, feature="login", tests=PASS):
+        """Close a feature. Return (the result, the mock of the test command)."""
+        with patch.object(progress, "run_tests", return_value=tests) as run:
+            return progress.close_feature(self.root, feature), run
+
+    def test_closes_a_feature_whose_tasks_are_all_done_when_the_tests_pass(self):
+        self.create(tasks=TASKS[:1])
+        self.close("T1")
+        result, run = self.close_feature()
+        self.assertEqual((result["feature"], result["status"], result["finished"]), ("login", "closed", True))
+        self.assertEqual(self.stored()["status"], "closed")
+        run.assert_called_once()
+
+    def test_refuses_while_a_task_is_not_done_and_runs_no_test(self):
+        self.create(tasks=ALONE)
+        self.finish("T1")
+        with patch.object(progress, "run_tests", return_value=PASS) as run:
+            self.refused("login: task T2 is 'new', not 'done'", progress.close_feature, self.root, "login")
+        run.assert_not_called()
+        self.assertEqual(self.stored()["status"], "open")
+
+    def test_refuses_while_the_tests_fail(self):
+        self.create(tasks=TASKS[:1])
+        self.finish("T1")
+        with patch.object(progress, "run_tests", return_value=FAIL):
+            self.refused("login: test command failed: run-tests", progress.close_feature, self.root, "login")
+        self.assertEqual(self.stored()["status"], "open")
+
+    def test_a_closed_feature_stays_closed_and_an_unknown_feature_is_refused(self):
+        self.create(tasks=TASKS[:1])
+        self.finish("T1")
+        self.close_feature()
+        result, run = self.close_feature()
+        self.assertEqual((result["status"], self.stored()["status"]), ("closed", "closed"))
+        run.assert_not_called()
+        self.refused("no progress file for feature 'signup'", progress.close_feature, self.root, "signup")
+
+
 class CommentTest(Base):
     def comment(self, task_id, author, text, time=T1_TIMES[0]):
         with patch.object(progress, "_now", return_value=time):
@@ -1175,6 +1214,14 @@ class CommandLineTest(Base):
         self.assertEqual((code, json.loads(out)["status"], json.loads(out)["closed"]), (0, "done", CLOSED))
         code, _, err = self.run_cli("close-task", "login", "T1", CLOSED)
         self.assertEqual((code, err), (1, "ERROR: task 'T1' is already done\n"))
+
+    def test_close_feature(self):
+        self.run_cli("create", "login", "--test-command", "true", stdin=json.dumps(TASKS[:1]))
+        code, out, err = self.run_cli("close-feature", "login")
+        self.assertEqual((code, out, err), (1, "", "ERROR: login: task T1 is 'new', not 'done'\n"))
+        self.run_cli("close-task", "login", "T1", CLOSED)
+        code, out, _ = self.run_cli("close-feature", "login")
+        self.assertEqual((code, json.loads(out)["status"], self.stored()["status"]), (0, "closed", "closed"))
 
     def test_error_goes_to_stderr_with_exit_code_1(self):
         code, out, err = self.run_cli("update", "login", "T1", "dev")

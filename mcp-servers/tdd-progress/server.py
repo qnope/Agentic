@@ -23,7 +23,7 @@ server = MCPServer("tdd-progress", log_level="WARNING", instructions=(
     "A task goes new -> dev -> review -> real-testing -> done; "
     "a review or a real test can send it back to dev, with no limit. "
     "progress_close_task moves a task to done directly, whatever its status: only when the human partner or a "
-    "skill asks for it. "
+    "skill asks for it. progress_close_feature closes a feature whose tasks are all done, with no pull request. "
     "Each rejection is also kept as a comment: progress_review_comment for the reviewer, "
     "progress_user_comment for the real tester. progress_summary gives the attempts, the time and the comments. "
     "Never edit progress.json by hand: use these tools. "
@@ -124,6 +124,20 @@ def progress_close_task(feature: str, task_id: str, note: str) -> dict:
     done, an unknown task, a closed feature.
     """
     return call(progress.close_task, feature, task_id, note)
+
+
+@server.tool()
+def progress_close_feature(feature: str) -> dict:
+    """Close one feature whose tasks are all done: its status becomes closed. No push and no pull request.
+
+    Call it only when the human partner asks to close this feature, or when a skill says to call it.
+    A feature that ends with a pull request is closed by progress_pull_request instead.
+    The tool runs the test command, refused while it fails. It makes no commit.
+    The result is the summary of the feature, as progress_status gives it: status is closed and
+    finished is true. A feature that is already closed stays closed.
+    Refused, with the reason, when a task is not done, the test command fails, or the feature is unknown.
+    """
+    return call(progress.close_feature, feature)
 
 
 @server.tool()
