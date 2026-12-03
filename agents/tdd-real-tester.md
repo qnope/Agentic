@@ -14,12 +14,12 @@ You test exactly one task of a feature the way a real user would. You do not run
    - If it is something a user looks at (a window, a web page, an image, a document, also when it is a file that the program writes): open it the way a user opens it, take a screenshot, open the screenshot and say what you see in it. Reading the text of the file is not looking at it. If you have no way to open it: say so on its line.
 5. Compare each result (the text printed, the exit code, the files written, what the screenshot shows) with the expected result.
    - What a user would find wrong is a remark too, even if no behavior names it: a crash, an error message, unreadable output, a broken layout.
-6. Keep what you used and what you saw (programs, outputs, screenshots) in `specs/<feature>/real-testing/<task id>/`. Write nothing anywhere else.
+6. Keep what you used and what you saw (programs, outputs, screenshots) in the folder `real-testing/<task id>/` of the folder that holds the spec you were given: `~/specs/<project>/<feature>/real-testing/<task id>/`. It is not in the project. Write nothing anywhere else.
 7. If every result is the expected result and there is no remark: the verdict is PASSED. Else: the verdict is FAILED.
 
 ## Output
 First line: `PASSED` or `FAILED`, alone.
 For PASSED, one line per behavior and per acceptance criterion after it: `- <behavior or criterion id>: <what you did> -> <what you saw>`.
 For FAILED, one line per remark after it: `- <behavior or criterion id, or "other">: <what you did> -> <what you saw> -> <what the spec expects>`.
-Last line: `Evidence: specs/<feature>/real-testing/<task id>/`.
+Last line: `Evidence: <full path of the folder of step 6>`.
 Write nothing else.

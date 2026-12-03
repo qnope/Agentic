@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Web view of the progress of the tdd-loop workflow: which agent works on which task now. Standard library only.
 
-Start it from the project root: `python3 mcp-servers/tdd-progress/web.py`, then open the address it prints.
-The page `web.html` asks `/api/progress` every second: the answer is read again from `specs/<feature>/progress.json`
-and `specs/<feature>/summary.md`.
+One page shows every project: the features of all the projects are in `~/specs/<project>/<feature>/`.
+Start it from any folder: `python3 mcp-servers/tdd-progress/web.py`, then open the address it prints.
+`--specs <folder>` gives another folder than `~/specs`.
+The page `web.html` asks `/api/progress` every second: the answer is read again from each
+`<specs>/<project>/<feature>/progress.json` and its `summary.md`.
 `/api/transcript/<agent id>` gives what one agent said, thought and did. Claude Code writes it in its own folder,
 `~/.claude/projects/<project>/<session>/subagents/agent-<agent id>.jsonl`, and Cursor in
 `~/.cursor/projects/<project>/agent-transcripts/<conversation>/subagents/<agent id>.jsonl`.
+Both name `<project>` after the path of the project root: each progress file gives it in its field `root`.
 This program changes no file.
 """
 import argparse
+import functools
 import json
 import os
 import re
@@ -31,14 +35,29 @@ AGENTS = {"dev": "tdd-developer", "review": "tdd-reviewer", "real-testing": "tdd
 REJECTED_BY = {"review": "tdd-reviewer", "user": "tdd-real-tester"}
 MAX_EVENTS = 100
 PAGE = Path(__file__).with_name("web.html")
-# The prompt that starts an agent names the file of its task: that names the feature and the task.
-TASK_FILE = re.compile(r"specs[/\\]([a-z0-9]+(?:-[a-z0-9]+)*)[/\\]tasks[/\\]([A-Za-z0-9_-]+)\.md")
 AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
 QUERY = re.compile(r"\s*<user_query>\s*(.*?)\s*</user_query>\s*", re.DOTALL)  # How Cursor wraps a prompt.
 TURN_END = ("turn_ended", "turn_end")  # The type of the last line of a Cursor transcript whose agent has finished.
 MAX_TEXT, MAX_OUTPUT = 20000, 6000  # Characters of one message, and of one tool input or output.
 # The input of a tool that says best what the call does.
 SUMMARY = ("command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "prompt")
+
+
+@functools.lru_cache(maxsize=None)
+def _task_file(project):
+    """The pattern of a task file of a project: `<project>/<feature>/tasks/<task>.md`, after any folder of specs.
+
+    The prompt that starts an agent names the file of its task: that names the feature and the task."""
+    return re.compile(r"(?:^|[/\\])" + re.escape(project)
+                      + r"[/\\]([a-z0-9]+(?:-[a-z0-9]+)*)[/\\]tasks[/\\]([A-Za-z0-9_-]+)\.md")
+
+
+def _short(path):
+    """A path as the page shows it: `~/...` when it is in the home folder."""
+    try:
+        return (Path("~") / path.relative_to(Path.home().resolve())).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def _time(text):
@@ -198,14 +217,18 @@ def _summary_file(path):
         return None
 
 
-def _feature(root, path):
+def _feature(path):
     """Read one progress file. Return the feature as the page shows it, or with `error` when the file cannot be used.
 
-    `created` is when the feature was created: the page shows the newest feature first. `summary` is its summary file."""
-    feature = {"feature": path.parent.name, "updated": None, "created": None, "summary": _summary_file(path)}
+    `project` is the name of the folder that holds the feature. `root` is the project root that the file names, or
+    None. `folder` is the folder of the feature, as the page shows it. `created` is when the feature was created:
+    the page shows the newest feature first. `summary` is its summary file."""
+    feature = {"project": path.parent.parent.name, "feature": path.parent.name, "root": None,
+               "folder": _short(path.parent), "updated": None, "created": None, "summary": _summary_file(path)}
     try:
         feature["updated"] = feature["created"] = path.stat().st_mtime
         data = json.loads(path.read_text())
+        feature["root"] = data.get("root") if isinstance(data.get("root"), str) and data.get("root") else None
         tasks = []
         for task in data["tasks"]:
             state = _state(data, task)
@@ -221,24 +244,27 @@ def _feature(root, path):
                 "created": _created(data, feature["updated"])}
     except (OSError, ValueError, LookupError, TypeError, AttributeError, progress.ProgressError) as error:
         reason = f"{type(error).__name__}: {error}"
-        return {**feature, "error": f"{path.relative_to(root).as_posix()} cannot be used ({reason})"}
+        return {**feature, "error": f"{feature['folder']}/progress.json cannot be used ({reason})"}
 
 
 class View:
-    """What the page shows. It keeps the status of each task it saw, to say what changed since, and when."""
+    """What the page shows: every feature of every project of a folder of specs.
 
-    def __init__(self, root):
-        self.root = Path(root).resolve()
-        self.seen = {}    # feature -> {None: status of the feature, task id: status of the task}
-        self.since = {}   # (feature, task id) -> time of the last change that was seen
+    It keeps the status of each task it saw, to say what changed since, and when."""
+
+    def __init__(self, specs):
+        self.specs = Path(specs).expanduser().resolve()
+        self.seen = {}    # (project, feature) -> {None: status of the feature, task id: status of the task}
+        self.since = {}   # (project, feature, task id) -> time of the last change that was seen
         self.events = []  # The changes that were seen, newest first.
         self.prompts = {}  # transcript -> (feature, task, start) named by its first line, or None: it never changes.
         self.first = {}    # Cursor transcript -> the text of its first line: it never changes.
         self.calls = {}    # Cursor transcript of a main agent -> (its time, the subagents it started: (agent, prompt))
         self.lock = threading.Lock()
 
-    def _run(self, meta):
-        """Read the metadata of one agent. Return its run, or None when it is not an agent of the workflow on a task."""
+    def _run(self, meta, project):
+        """Read the metadata of one agent, started in the root of a project. Return its run, or None when it is not an
+        agent of the workflow on a task of this project."""
         agent_id = meta.name.removeprefix("agent-").removesuffix(".meta.json")
         try:
             data = json.loads(meta.read_text())
@@ -249,16 +275,16 @@ class View:
             if transcript not in self.prompts:
                 with transcript.open(encoding="utf-8", errors="replace") as lines:
                     first = json.loads(lines.readline())
-                found = TASK_FILE.search(_text(first["message"]["content"]))
+                found = _task_file(project).search(_text(first["message"]["content"]))
                 self.prompts[transcript] = found and (found[1], found[2], _time(first.get("timestamp")))
         except (OSError, ValueError, LookupError, TypeError, AttributeError):
             return None
         if not self.prompts[transcript]:
             return None
         feature, task, started = self.prompts[transcript]
-        return {"id": agent_id, "agent": agent, "feature": feature, "task": task, "started": started,
-                "finished": data.get("finished") is True, "source": "claude", "transcript": transcript,
-                "updated": started}
+        return {"id": agent_id, "agent": agent, "project": project, "feature": feature, "task": task,
+                "started": started, "finished": data.get("finished") is True, "source": "claude",
+                "transcript": transcript, "updated": started}
 
     def _started(self, path):
         """The subagents that a Cursor main agent started: (agent, prompt), from the tool calls of its transcript."""
@@ -279,8 +305,9 @@ class View:
             self.calls[path] = (stamp, found)
         return self.calls[path][1]
 
-    def _cursor_run(self, path):
-        """Read one Cursor subagent. Return its run, or None when it is not an agent of the workflow on a task.
+    def _cursor_run(self, path, project):
+        """Read one Cursor subagent, started in the root of a project. Return its run, or None when it is not an agent
+        of the workflow on a task of this project.
 
         Cursor writes neither the agent nor a time in the transcript. The agent comes from the call of the main agent
         whose prompt is in the first line of the subagent: the longest one. With no such call, the agent is None.
@@ -290,7 +317,7 @@ class View:
             if path not in self.first:
                 with path.open(encoding="utf-8", errors="replace") as lines:
                     self.first[path] = _prompt(_text(json.loads(lines.readline())["message"]["content"]))
-            prompt, found = self.first[path], TASK_FILE.search(self.first[path])
+            prompt, found = self.first[path], _task_file(project).search(self.first[path])
             if not found or not AGENT_ID.fullmatch(path.stem):
                 return None
             main = path.parent.parent / f"{path.parent.parent.name}.jsonl"
@@ -306,27 +333,38 @@ class View:
                 finished = False
         except (OSError, ValueError, LookupError, TypeError, AttributeError):
             return None
-        return {"id": path.stem, "agent": agent, "feature": found[1], "task": found[2],
+        return {"id": path.stem, "agent": agent, "project": project, "feature": found[1], "task": found[2],
                 "started": None, "finished": finished, "source": "cursor",
                 "transcript": path, "updated": stat.st_mtime}
 
-    def _runs(self):
-        """Every run of an agent of the workflow in this project, oldest first, by agent id."""
-        metas = sorted(meta for folder in _claude_folders(self.root) for meta in folder.glob("*/subagents/**/agent-*.meta.json"))
-        cursor = sorted(path for folder in _cursor_folders(self.root)
-                        for path in folder.glob("agent-transcripts/*/subagents/*.jsonl"))
-        runs = [*(self._run(meta) for meta in metas), *(self._cursor_run(path) for path in cursor)]
+    def _features(self):
+        """Read every feature of every project, newest first. Two features of the same time: by project, then by name."""
+        paths = sorted(self.specs.glob("*/*/progress.json"))
+        return sorted((_feature(path) for path in paths), key=lambda feature: -(feature["created"] or 0))
+
+    def _runs(self, features):
+        """Every run of an agent of the workflow in the projects of the features, oldest first, by agent id.
+
+        The agents of a project were started in its root: Claude Code and Cursor name the folder of their transcripts
+        after it. A feature whose progress file names no root has no run."""
+        runs = []
+        for project, root in sorted({(feature["project"], feature["root"]) for feature in features if feature["root"]}):
+            metas = sorted(meta for folder in _claude_folders(Path(root))
+                           for meta in folder.glob("*/subagents/**/agent-*.meta.json"))
+            cursor = sorted(path for folder in _cursor_folders(Path(root))
+                            for path in folder.glob("agent-transcripts/*/subagents/*.jsonl"))
+            runs += [*(self._run(meta, project) for meta in metas), *(self._cursor_run(path, project) for path in cursor)]
         return {run["id"]: run for run in sorted(filter(None, runs), key=lambda run: run["started"] or run["updated"] or 0)}
 
     def transcript(self, agent_id):
-        """What one agent was told, said, thought and did, and its summary. None when it is not a run of this project.
+        """What one agent was told, said, thought and did, and its summary. None when it is not a run of a project.
 
         The summary of a finished run is its last message, when no tool call comes after it: the output that the agent
         gives back to the main agent. It is None while the agent works."""
         if not isinstance(agent_id, str) or not AGENT_ID.fullmatch(agent_id):
             return None
         with self.lock:
-            run = self._runs().get(agent_id)
+            run = self._runs(self._features()).get(agent_id)
         if run is None:
             return None
         try:
@@ -339,42 +377,42 @@ class View:
 
     def _compare(self, feature):
         """Record what changed in a feature since the last look. The time of a change is the time of the file."""
-        name = feature["feature"]
+        name = feature["project"], feature["feature"]
         now = {None: feature["status"], **{task["id"]: task["status"] for task in feature["tasks"]}}
         before, self.seen[name] = self.seen.get(name, now), now
         for key, status in now.items():
             if before.get(key, status) != status:
-                self.since[name, key] = feature["updated"]
-                self.events.insert(0, {"time": feature["updated"], "feature": name, "task": key,
+                self.since[(*name, key)] = feature["updated"]
+                self.events.insert(0, {"time": feature["updated"], "project": name[0], "feature": name[1], "task": key,
                                        "from": before[key], "to": status})
         del self.events[MAX_EVENTS:]
         for task in feature["tasks"]:
-            task["since"] = self.since.get((name, task["id"]))
+            task["since"] = self.since.get((*name, task["id"]))
 
     def snapshot(self):
-        """Read every feature of the project. Return the features, the agents at work and the changes seen."""
+        """Read every feature of every project. Return the features, the agents at work and the changes seen."""
         with self.lock:
-            paths = sorted((self.root / "specs").glob("*/progress.json"))  # Two features of the same time: by name.
-            features = sorted((_feature(self.root, path) for path in paths), key=lambda feature: -(feature["created"] or 0))
+            features = self._features()
             runs = {}
-            for run in self._runs().values():
-                runs.setdefault((run["feature"], run["task"]), []).append(
+            for run in self._runs(features).values():
+                runs.setdefault((run["project"], run["feature"], run["task"]), []).append(
                     {key: run[key] for key in ("id", "agent", "started", "finished", "source")})
             for feature in features:
                 if "error" not in feature:
                     self._compare(feature)
                 for task in feature.get("tasks", ()):
-                    task["runs"] = runs.get((feature["feature"], task["id"]), [])
-            agents = [{"agent": task["agent"], "feature": feature["feature"], "task": task["id"], "title": task["title"],
-                       "rejections": task["rejections"], "worktree": task["worktree"], "since": task["since"]}
+                    task["runs"] = runs.get((feature["project"], feature["feature"], task["id"]), [])
+            agents = [{"agent": task["agent"], "project": feature["project"], "feature": feature["feature"],
+                       "task": task["id"], "title": task["title"], "rejections": task["rejections"],
+                       "worktree": task["worktree"], "since": task["since"]}
                       for feature in features for task in feature.get("tasks", ()) if task["agent"]]
-            return {"project": self.root.name, "root": str(self.root), "time": time.time(),
+            return {"specs": _short(self.specs), "time": time.time(),
                     "features": features, "agents": agents, "events": list(self.events)}
 
 
-def server(root, host, port):
-    """Return the HTTP server of a project, not started. `/` is the page and `/api/progress` is the snapshot."""
-    view = View(root)
+def server(specs, host, port):
+    """Return the HTTP server of a folder of specs, not started. `/` is the page and `/api/progress` is the snapshot."""
+    view = View(specs)
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -405,19 +443,20 @@ def server(root, host, port):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", default=".", help="project root (default: current folder)")
+    parser.add_argument("--specs", default=Path.home() / "specs", type=Path,
+                        help="folder that holds the features of every project (default: ~/specs)")
     parser.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1, this machine only)")
     parser.add_argument("--port", type=int, default=8765, help="port to listen on (default: 8765). 0 takes a free port")
     parser.add_argument("--open", action="store_true", help="open the page in the browser")
     args = parser.parse_args(argv)
     try:
-        http = server(args.root, args.host, args.port)
+        http = server(args.specs, args.host, args.port)
     except OSError as error:
         print(f"ERROR: cannot listen on {args.host} port {args.port}: {error}. Give another port with --port.",
               file=sys.stderr)
         return 1
     address = f"http://{args.host}:{http.server_address[1]}/"
-    print(f"TDD progress of {Path(args.root).resolve()}: {address} (Ctrl+C stops it)", flush=True)
+    print(f"TDD progress of {args.specs.expanduser().resolve()}: {address} (Ctrl+C stops it)", flush=True)
     if args.open:
         webbrowser.open(address)
     try:

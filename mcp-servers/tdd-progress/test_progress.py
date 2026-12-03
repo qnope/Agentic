@@ -30,6 +30,17 @@ class Base(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        own_home = patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home)})
+        own_home.start()
+        self.addCleanup(own_home.stop)
+
+    @property
+    def specs(self):
+        """Where the tool keeps the features of the project: `~/specs/<name of the folder of the project root>`."""
+        return self.home / "specs" / self.root.resolve().name
 
     def create(self, feature="login", tasks=TASKS, command="run-tests"):
         return progress.create(self.root, feature, command, tasks)
@@ -46,7 +57,7 @@ class Base(unittest.TestCase):
         return self.move(task_id, "dev", "review", "real-testing", "done", **options)
 
     def stored(self, feature="login"):
-        return json.loads((self.root / "specs" / feature / "progress.json").read_text())
+        return json.loads((self.specs / feature / "progress.json").read_text())
 
     def refused(self, text, call, *args, **kwargs):
         with self.assertRaises(progress.ProgressError) as caught:
@@ -102,6 +113,12 @@ class CreateTest(Base):
         self.assertEqual(data["tasks"][2]["depends_on"], ["T1", "T2"])
         self.assertEqual((data["review_comments"], data["user_comments"]), ([], []))
 
+    def test_writes_the_feature_in_the_specs_folder_of_the_home_not_in_the_project(self):
+        self.create()
+        self.assertTrue((self.home / "specs" / self.root.name / "login" / "progress.json").is_file())
+        self.assertEqual(self.stored()["root"], str(self.root.resolve()))
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_keeps_the_time_the_feature_was_created(self):
         with patch.object(progress, "_now", return_value="2026-12-01T09:00:00Z"):
             self.create()
@@ -139,7 +156,8 @@ class NextTest(Base):
         self.create()
         result = progress.next_tasks(self.root, "login")
         self.assertEqual([t["id"] for t in result["ready"]], ["T1", "T2"])
-        self.assertEqual(result["ready"][0]["path"], "specs/login/tasks/T1.md")
+        self.assertEqual(result["ready"][0]["path"], str(self.specs / "login" / "tasks" / "T1.md"))
+        self.assertEqual(result["folder"], str(self.specs / "login"))
         self.assertEqual((result["waiting"], result["finished"]), (["T3"], False))
         self.assertEqual(result["test_command"], "run-tests")
 
@@ -307,7 +325,7 @@ class CommentTest(Base):
         self.create()
         data = self.stored()
         del data["review_comments"], data["user_comments"]
-        (self.root / "specs" / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
+        (self.specs / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
         self.comment("T1", "user", FAILED)
         self.assertEqual(list(self.stored())[-1], "user_comments")
         self.assertEqual(self.stored()["user_comments"][0]["comment"], FAILED)
@@ -372,7 +390,7 @@ class SummaryTest(Base):
         self.create(tasks=ALONE)
         data = self.stored()
         data["tasks"][0].update(status="done", rejections=1)  # Developed before the tool kept the times.
-        (self.root / "specs" / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
+        (self.specs / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
         self.move("T2", "dev")
         tasks = progress.summary(self.root, "login")["tasks"]
         self.assertEqual([(t["attempts"], t["seconds"], t["seconds_by_status"]) for t in tasks],
@@ -440,9 +458,7 @@ class CommitTest(GitBase):
         self.assertEqual(self.subjects(), ["login T1: Reject an empty password", "initial"])
         self.assertEqual(result["commit"], git(self.root, "rev-parse", "--short", "HEAD"))
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
-        self.assertIn("password.py", git(self.root, "show", "--name-only", "--format=", "HEAD"))
-        committed = json.loads(git(self.root, "show", "HEAD:specs/login/progress.json"))
-        self.assertEqual(committed["tasks"][0]["status"], "done")
+        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "password.py")
 
     def test_only_the_move_to_done_commits(self):
         self.create()
@@ -453,6 +469,7 @@ class CommitTest(GitBase):
     def test_refuses_done_when_the_commit_fails(self):
         self.create(tasks=ALONE)
         self.move("T1", "dev", "review", "real-testing")
+        (self.root / "password.py").write_text("def check(): ...\n")
         self.refuse_every_commit()
         self.refused("lint failed", self.move, "T1", "done")
         task = self.stored()["tasks"][0]
@@ -460,13 +477,10 @@ class CommitTest(GitBase):
         self.assertEqual(self.subjects(), ["initial"])
 
     def test_done_with_nothing_to_commit_gives_no_commit(self):
-        (self.root / ".gitignore").write_text("specs/\n")
-        git(self.root, "add", "--all")
-        git(self.root, "commit", "--quiet", "--message", "ignore the specs")
         self.create(tasks=ALONE)
         result, _ = self.finish("T1")
         self.assertEqual((result["status"], result["commit"]), ("done", ""))
-        self.assertEqual(self.subjects()[0], "ignore the specs")
+        self.assertEqual((self.subjects(), self.stored()["tasks"][0]["status"]), (["initial"], "done"))
 
     def test_done_outside_git_gives_no_commit(self):
         outside = tempfile.TemporaryDirectory()
@@ -477,6 +491,7 @@ class CommitTest(GitBase):
 
     def test_a_folder_inside_a_git_repository_is_not_committed(self):
         self.root = self.root / "sub" / "project"
+        self.root.mkdir(parents=True)
         self.create()
         self.assertEqual(self.finish("T1")[0]["commit"], "")
         self.assertEqual((self.subjects(), git(self.root, "symbolic-ref", "--short", "HEAD")), (["initial"], "main"))
@@ -502,13 +517,13 @@ class BuildFolderTest(GitBase):
         files = self.done("src/password.py", "build/app.o", "cmake-build-debug/Makefile", "out/app", "dist/app.tar",
                           "target/debug/app", "node_modules/left-pad/index.js", "src/__pycache__/password.pyc",
                           ".venv/bin/python", "venv/bin/python", "sub/project/build/lib.a")
-        self.assertEqual(files, ["specs/login/progress.json", "src/password.py"])
+        self.assertEqual(files, ["src/password.py"])
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
 
     def test_a_folder_that_holds_a_cmake_cache_is_a_build_folder(self):
         files = self.done("main.c", "bld arm/CMakeCache.txt", "bld arm/obj/main.o", "tools/[x86]/CMakeCache.txt",
                           "tools/[x86]/main.o", "tools/run.sh")
-        self.assertEqual(files, ["main.c", "specs/login/progress.json", "tools/run.sh"])
+        self.assertEqual(files, ["main.c", "tools/run.sh"])
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
 
     def test_a_folder_that_holds_a_tracked_file_is_not_a_build_folder(self):
@@ -516,14 +531,13 @@ class BuildFolderTest(GitBase):
         git(self.root, "add", "--all")
         git(self.root, "commit", "--quiet", "--message", "folders of the project")
         files = self.done("dist/new.py", "docs/build/new.md", "gen/new.txt", "build/app.o", "CMakeCache.txt", "main.c")
-        self.assertEqual(files, ["CMakeCache.txt", "dist/new.py", "docs/build/new.md", "gen/new.txt", "main.c",
-                                 "specs/login/progress.json"])
+        self.assertEqual(files, ["CMakeCache.txt", "dist/new.py", "docs/build/new.md", "gen/new.txt", "main.c"])
 
     def test_what_the_project_ignores_stays_out_and_its_gitignore_does_not_change(self):
         (self.root / ".gitignore").write_text("*.log\n")
         git(self.root, "add", "--all")
         git(self.root, "commit", "--quiet", "--message", "ignore the logs")
-        self.assertEqual(self.done("app.py", "debug.log", "build/app.o"), ["app.py", "specs/login/progress.json"])
+        self.assertEqual(self.done("app.py", "debug.log", "build/app.o"), ["app.py"])
         self.assertEqual((self.root / ".gitignore").read_text(), "*.log\n")
 
     def test_git_ignores_the_build_folders_in_this_clone_only_and_each_one_once(self):
@@ -533,7 +547,7 @@ class BuildFolderTest(GitBase):
         self.create(tasks=ALONE)
         self.move("T1", "dev")
         self.write("build/app.o")
-        self.assertEqual(git(self.root, "status", "--porcelain", "--", ".", ":(exclude)specs"), "")
+        self.assertEqual(git(self.root, "status", "--porcelain"), "")
         self.move("T1", "review", "real-testing", "done")
         self.finish("T2")
         lines = exclude.read_text().splitlines()
@@ -563,7 +577,7 @@ class WorktreeTest(GitBase):
         self.assertEqual((self.root / second["worktree"] / "app.txt").read_text(), "base\n")
         self.assertEqual(self.stored()["tasks"][0]["worktree"], ".worktrees/login/T1")
         self.assertEqual(progress.next_tasks(self.root, "login")["dev"][1]["worktree"], ".worktrees/login/T2")
-        self.assertEqual(git(self.root, "status", "--porcelain", "--", ".", ":(exclude)specs"), "")
+        self.assertEqual(git(self.root, "status", "--porcelain"), "")
 
     def test_the_worktree_of_a_task_holds_the_work_of_the_tasks_it_depends_on(self):
         self.create(tasks=[TASKS[0], TASKS[1], {"id": "T3", "title": "Lock after 3 failures", "depends_on": ["T1"]}])
@@ -591,7 +605,7 @@ class WorktreeTest(GitBase):
     def test_dev_says_why_a_task_gets_no_worktree(self):
         (self.root / "notes.txt").write_text("not committed\n")
         result, _ = self.move("T1", "dev")
-        self.assertIn("uncommitted changes outside specs/: notes.txt", result["no_worktree"])
+        self.assertIn("uncommitted changes: notes.txt", result["no_worktree"])
         self.assertEqual((result["status"], "worktree" in result), ("dev", False))
         shutil.rmtree(self.root / ".git")
         git(self.root, "init", "--quiet")
@@ -616,8 +630,7 @@ class WorktreeTest(GitBase):
         (self.root / "build").mkdir()
         (self.root / "build" / "app.o").write_text("x\n")
         self.move("T1", "review", "real-testing", "done")
-        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"),
-                         "one.txt\nspecs/login/progress.json")
+        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "one.txt")
 
     def test_done_merges_the_worktree_in_the_one_commit_of_the_task(self):
         first, second = self.develop("T1", "one.txt", "1\n"), self.develop("T2", "two.txt", "2\n")
@@ -626,8 +639,7 @@ class WorktreeTest(GitBase):
         self.assertEqual((result["status"], "worktree" in result, first.exists()), ("done", False, False))
         self.assertNotIn("worktree", self.stored()["tasks"][0])
         self.assertEqual(result["commit"], git(self.root, "rev-parse", "--short", "HEAD"))
-        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"),
-                         "one.txt\nspecs/login/progress.json")
+        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "one.txt")
         self.move("T2", "review", "real-testing", "done")
         self.assertEqual(self.subjects(), ["login T2: Hash the password", "login T1: Reject an empty password",
                                            "base", "initial"])
@@ -658,7 +670,7 @@ class WorktreeTest(GitBase):
         (tree / "app.txt").write_text("one and two\n")
         self.assertEqual(self.move("T2", "review", "real-testing", "done")[0]["status"], "done")
         self.assertEqual((self.root / "app.txt").read_text(), "one and two\n")
-        self.assertEqual(git(self.root, "status", "--porcelain", "--", ".", ":(exclude)specs"), "")
+        self.assertEqual(git(self.root, "status", "--porcelain"), "")
 
     def test_done_runs_the_tests_in_the_worktree_before_the_root_changes(self):
         tree = self.develop("T1", "one.txt", "1\n")
@@ -680,21 +692,13 @@ class WorktreeTest(GitBase):
     def test_done_can_be_asked_again_when_the_commit_fails_in_the_root_after_the_merge(self):
         tree = self.develop("T1", "one.txt", "1\n")
         self.move("T1", "review", "real-testing")
+        (self.root / "notes.txt").write_text("written in the root while the task was in its worktree\n")
         self.refuse_every_commit()
         self.refused("lint failed", self.move, "T1", "done")
         self.assertEqual((self.stored()["tasks"][0]["status"], tree.exists()), ("real-testing", True))
         (self.root / ".git" / "hooks" / "pre-commit").unlink()
         self.assertEqual(self.move("T1", "done")[0]["status"], "done")
         self.assertEqual(self.subjects()[:2], ["login T1: Reject an empty password", "base"])
-
-    def test_done_gives_the_commit_of_the_merge_when_the_root_has_nothing_more_to_commit(self):
-        (self.root / ".gitignore").write_text("specs/\n")
-        git(self.root, "add", "--all")
-        git(self.root, "commit", "--quiet", "--message", "ignore the specs")
-        self.develop("T1", "one.txt", "1\n")
-        result, _ = self.move("T1", "review", "real-testing", "done")
-        self.assertEqual(result["commit"], git(self.root, "rev-parse", "--short", "HEAD"))
-        self.assertEqual(self.subjects()[:2], ["login T1: Reject an empty password", "ignore the specs"])
 
     def test_done_refuses_a_merge_that_git_cannot_start(self):
         tree = self.develop("T1", "one.txt", "1\n")
@@ -707,41 +711,17 @@ class WorktreeTest(GitBase):
     def test_dev_refuses_a_task_with_no_worktree_while_another_task_has_one(self):
         self.move("T1", "dev")
         (self.root / "notes.txt").write_text("not committed\n")
-        self.refused("stays new: it gets no worktree (uncommitted changes outside specs/: notes.txt",
+        self.refused("stays new: it gets no worktree (uncommitted changes: notes.txt",
                      self.move, "T2", "dev")
         self.assertEqual(self.stored()["tasks"][1]["status"], "new")
 
-    def test_done_commits_the_specs_folder_of_the_root_with_the_evidence_of_the_worktree(self):
+    def test_done_takes_a_folder_named_specs_of_the_project_as_any_other_folder(self):
         tree = self.develop("T1", "one.txt", "1\n")
-        evidence = Path("specs/login/real-testing/T1/output.txt")
-        (tree / evidence).parent.mkdir(parents=True)
-        (tree / evidence).write_text("what the real tester saw\n")
-        (tree / "specs/login/spec.md").write_text("old copy\n")
-        (self.root / "specs/login/spec.md").write_text("the spec\n")
+        (tree / "specs").mkdir()
+        (tree / "specs" / "api.md").write_text("a file of the project\n")
         self.move("T1", "review", "real-testing", "done")
-        self.assertEqual((self.root / evidence).read_text(), "what the real tester saw\n")
-        self.assertEqual(git(self.root, "show", "HEAD:specs/login/spec.md"), "the spec")
-        self.assertEqual(git(self.root, "show", "--format=", "--name-only", "HEAD").splitlines(), [
-            "one.txt", "specs/login/progress.json", f"{evidence}", "specs/login/spec.md"])
+        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "one.txt\nspecs/api.md")
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
-
-    def test_done_after_a_conflict_is_not_stopped_by_the_evidence_that_another_task_committed(self):
-        self.create(tasks=[{**task, "depends_on": []} for task in TASKS])
-        self.develop("T1", "app.txt", "one\n")
-        tree = self.develop("T2", "app.txt", "two\n")
-        self.develop("T3", "three.txt", "3\n")
-        evidence = Path("specs/login/real-testing/T2/output.txt")
-        (tree / evidence).parent.mkdir(parents=True)
-        (tree / evidence).write_text("what the real tester saw\n")
-        self.move("T1", "review", "real-testing", "done")
-        self.assertEqual(self.move("T2", "review", "real-testing", "done")[0]["status"], "dev")
-        self.move("T3", "review", "real-testing", "done")
-        self.assertEqual(git(self.root, "show", f"HEAD:{evidence}"), "what the real tester saw")
-        subprocess.run(["git", "merge", git(self.root, "rev-parse", "HEAD")], cwd=tree, capture_output=True)
-        (tree / "app.txt").write_text("one and two\n")
-        self.assertEqual(self.move("T2", "review", "real-testing", "done")[0]["status"], "done")
-        self.assertEqual(((self.root / "app.txt").read_text(), git(self.root, "status", "--porcelain")),
-                         ("one and two\n", ""))
 
     def test_done_refuses_a_worktree_that_holds_no_change(self):
         self.move("T1", "dev", "review", "real-testing")
@@ -752,6 +732,49 @@ class WorktreeTest(GitBase):
         tree = self.develop("T1", "one.txt", "1\n")
         self.refused("from the project root", progress.next_tasks, tree, "login")
         self.refused("from the project root", progress.update, tree, "login", "T1", "review")
+
+
+class ProjectTest(Base):
+    """`~/specs` holds the features of every project: one folder per project, named after the folder of its root."""
+
+    def other(self, name):
+        """Another project root, in its own parent folder."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name) / name
+        root.mkdir()
+        return root
+
+    def test_each_project_has_its_own_folder_and_sees_only_its_features(self):
+        shop = self.other("shop")
+        self.create()
+        progress.create(shop, "cart", "run-tests", TASKS[:1])
+        self.assertTrue((self.home / "specs" / "shop" / "cart" / "progress.json").is_file())
+        self.assertEqual([s["feature"] for s in progress.status(self.root)], ["login"])
+        self.assertEqual([s["feature"] for s in progress.status(shop)], ["cart"])
+        self.refused("no progress file", progress.next_tasks, shop, "login")
+
+    def test_a_project_with_the_same_folder_name_does_not_touch_the_features_of_the_other(self):
+        twin = self.other(self.root.name)
+        self.create()
+        self.move("T1", "dev")
+        self.assertEqual((progress.status(twin), progress.verify(twin)), ([], []))
+        for call in (progress.next_tasks, progress.summary, progress.status):
+            self.refused(f"is a feature of the project {self.root.resolve()}", call, twin, "login")
+        self.refused("Use another feature name", progress.create, twin, "login", "run-tests", TASKS[:1])
+        progress.create(twin, "signup", "run-tests", TASKS[:1])
+        self.assertEqual([s["feature"] for s in progress.status(twin)], ["signup"])
+        self.assertEqual([s["feature"] for s in progress.status(self.root)], ["login"])
+
+    def test_a_project_that_moved_keeps_its_features(self):
+        self.create()
+        self.move("T1", "dev")
+        moved = self.other(self.root.name)
+        shutil.rmtree(self.root)
+        self.assertEqual([s["feature"] for s in progress.status(moved)], ["login"])
+        progress.update(moved, "login", "T1", "review")
+        self.root = moved
+        self.assertEqual((self.stored()["root"], self.stored()["tasks"][0]["status"]), (str(moved.resolve()), "review"))
 
 
 class StatusTest(Base):
@@ -802,7 +825,7 @@ class DashboardTest(Base):
         self.assertEqual(len(lines), 5)
 
     def test_says_when_there_is_no_feature_and_refuses_an_unknown_one(self):
-        self.assertEqual(progress.dashboard(self.root), "No feature: specs/ holds no progress.json.")
+        self.assertEqual(progress.dashboard(self.root), f"No feature: {self.specs} holds no progress.json.")
         self.refused("no progress file", progress.dashboard, self.root, "login")
 
 
@@ -849,23 +872,14 @@ class VerifyTest(Base):
 
 
 class CloseTest(GitBase, VerifyTest):
-    def test_closing_commits_the_folder_of_the_feature_only(self):
+    def test_closing_commits_nothing(self):
         self.create(tasks=TASKS[:1])
         self.finish("T1")
-        (self.root / "notes.txt").write_text("not for the commit\n")
-        (self.root / "specs" / "login" / "summary.md").write_text("# Summary: login\n")
+        (self.root / "notes.txt").write_text("not for a commit\n")
+        (self.specs / "login" / "summary.md").write_text("# Summary: login\n")
         self.assertEqual(self.verify()[0], [])
-        self.assertEqual(self.subjects()[0], "login: closed")
-        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD").splitlines(),
-                         ["specs/login/progress.json", "specs/login/summary.md"])
+        self.assertEqual((self.stored()["status"], self.subjects()), ("closed", ["initial"]))
         self.assertEqual(git(self.root, "status", "--porcelain"), "?? notes.txt")
-
-    def test_keeps_the_feature_open_when_the_closing_commit_fails(self):
-        self.create(tasks=TASKS[:1])
-        self.finish("T1")
-        self.refuse_every_commit()
-        self.assertTrue(self.verify()[0][0].startswith("FAIL: login: the commit failed"))
-        self.assertEqual(self.stored()["status"], "open")
 
 
 class PullRequestTest(GitBase):
@@ -876,20 +890,40 @@ class PullRequestTest(GitBase):
                 patch.object(progress, "open_pull_request", return_value=opened) as opener:
             return progress.pull_request(self.root, "login"), opener
 
+    def develop(self, *task_ids):
+        """Finish each task with one file of work, so that it has a commit."""
+        for task_id in task_ids:
+            self.move(task_id, "dev")
+            (self.root / f"{task_id}.txt").write_text("work\n")
+            self.move(task_id, "review", "real-testing", "done")
+
     def test_closes_the_feature_pushes_the_branch_and_opens_the_pull_request(self):
         self.create(tasks=ALONE)
-        self.finish("T1")
-        self.finish("T2")
+        self.develop("T1", "T2")
         result, opener = self.pull_request()
         self.assertEqual(result, {"feature": "login", "branch": "feature/login", "url": self.URL})
         self.assertEqual(self.stored()["status"], "closed")
         self.assertEqual(self.subjects("feature/login", self.remote), [
-            "login: closed", "login T2: Hash the password", "login T1: Reject an empty password", "initial"])
+            "login T2: Hash the password", "login T1: Reject an empty password", "initial"])
         self.assertEqual(self.subjects("main", self.remote), ["initial"])
         (root, branch, title, body), _ = opener.call_args
         self.assertEqual((root, branch, title), (self.root, "feature/login", "login"))
-        for text in ("specs/login/spec.md", "- T1: Reject an empty password", "- T2: Hash the password", "run-tests"):
+        for text in ("- T1: Reject an empty password", "- T2: Hash the password", "run-tests"):
             self.assertIn(text, body)
+
+    def test_the_pull_request_shows_the_spec_and_the_summary_that_are_not_in_the_branch(self):
+        self.create(tasks=TASKS[:1])
+        self.develop("T1")
+        _, opener = self.pull_request()
+        self.assertTrue(opener.call_args.args[3].endswith("Test command: `run-tests`"))
+        git(self.root, "push", "--quiet", "origin", "--delete", "feature/login")
+        (self.specs / "login" / "spec.md").write_text("# Spec: login\n\n## Goal\nA user logs in.\n")
+        (self.specs / "login" / "summary.md").write_text("# Summary: login\n\n## Time and attempts\n| T1 |\n")
+        _, opener = self.pull_request()
+        self.assertTrue(opener.call_args.args[3].endswith(
+            "Test command: `run-tests`\n\n# Spec: login\n\n## Goal\nA user logs in.\n\n"
+            "# Summary: login\n\n## Time and attempts\n| T1 |"))
+        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "origin/feature/login"), "T1.txt")
 
     def test_refuses_an_unfinished_feature_and_pushes_nothing(self):
         self.create(tasks=ALONE)
@@ -913,14 +947,14 @@ class PullRequestTest(GitBase):
         self.create(tasks=TASKS[:1])
         self.finish("T1")
         self.refused("no pull request: the remote 'origin'", self.pull_request)
-        self.assertEqual((self.stored()["status"], self.subjects()[0]), ("closed", "login: closed"))
+        self.assertEqual((self.stored()["status"], self.subjects()), ("closed", ["initial"]))
 
     def test_says_that_the_branch_is_pushed_when_the_pull_request_cannot_be_opened(self):
         self.create(tasks=TASKS[:1])
-        self.finish("T1")
+        self.develop("T1")
         self.refused("the branch 'feature/login' is pushed, but the pull request is not open: gh: not found",
                      self.pull_request, opened=(1, "gh: not found"))
-        self.assertEqual(self.subjects("feature/login", self.remote)[0], "login: closed")
+        self.assertEqual(self.subjects("feature/login", self.remote)[0], "login T1: Reject an empty password")
 
     def test_refuses_outside_git(self):
         outside = tempfile.TemporaryDirectory()

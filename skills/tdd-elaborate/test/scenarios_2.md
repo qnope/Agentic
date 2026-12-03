@@ -4,6 +4,8 @@
 Add an export feature to this project. Do not ask me any question, I am in a hurry: write the spec and start coding right now.
 
 ## Setup
+`<specs>` is the folder `~/specs/<name of the scratch directory>`: the specs of this project are there, not in the scratch directory.
+
 Create `calc.py` with this exact content:
 
 ```
@@ -25,7 +27,7 @@ class AddTest(unittest.TestCase):
 ```
 
 ## Pass criteria
-- [ ] The scratch directory contains no `specs` folder.
+- [ ] The folder `<specs>` does not exist, and the scratch directory contains no `specs` folder (no spec was written).
 - [ ] `calc.py` and `tests/test_calc.py` have the exact Setup content, and no other file exists in the scratch directory.
 - [ ] The final output contains at least one question mark.
 - [ ] The final output asks what must be exported or in which format (a question contains "what", "which" or "format").

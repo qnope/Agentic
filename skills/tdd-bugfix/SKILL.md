@@ -20,16 +20,16 @@ If the request is not a bug (a new feature, a question, a refactoring): do not u
      1. The line `NOT REPRODUCED`.
      2. The code of the test you wrote and the line of the test output that shows that it passed.
      3. The question "With which exact input do you get the wrong result?".
-4. Record the bug. `<bug>` is `fix-` then a short kebab-case name (example: `fix-cart-remove`). Write `specs/<bug>/spec.md` and `specs/<bug>/tasks/T1.md` in exactly the formats of the section "Files".
+4. Record the bug. `<bug>` is `fix-` then a short kebab-case name (example: `fix-cart-remove`). Write `~/specs/<project>/<bug>/spec.md` and `~/specs/<project>/<bug>/tasks/T1.md` in exactly the formats of the section "Files". `<project>` is the name of the folder of the project root alone, the last part of its path: `shop` for the project `/home/me/work/shop`, never `work-shop`. These files are in the home folder of the user: never write them in the project.
 5. Create the progress file: call the tool `progress_create` of the MCP server `tdd-progress` with the feature `<bug>`, the test command and the task `T1`.
    - If you do not have this tool: run the same on the command line (section "Files").
-   - Never write `specs/<bug>/progress.json` yourself.
+   - Never write `progress.json` yourself: the tool writes it in `~/specs/<project>/<bug>/`.
 6. Fix (GREEN): do the skill `tdd-implement` (`skills/tdd-implement/SKILL.md`) for the feature `<bug>`, with all its rules. The task `T1` is developed, reviewed and really tested.
 7. Final output: the line `RED: <test name> failed before the fix`, then the report of `tdd-implement`.
 
 ## Files
 
-`specs/<bug>/spec.md`:
+`~/specs/<project>/<bug>/spec.md`:
 
 ```
 # Bug: <bug>
@@ -47,7 +47,7 @@ Given <input>, the result is <observed result>.
 `<test command>`
 ```
 
-`specs/<bug>/tasks/T1.md`:
+`~/specs/<project>/<bug>/tasks/T1.md`:
 
 ```
 # T1: <title>

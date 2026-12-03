@@ -32,8 +32,6 @@ FAILED = "FAILED\n- B1: ran the program with an empty password -> it logged in"
 NOTES = {"real-testing": REVIEW, "done": REAL_TEST}
 ADDRESS = r"http://127\.0\.0\.1:\d+/"
 PROMPT_TIME = "2026-11-30T23:22:38.500Z"  # 1796080958.5 seconds
-PROMPT = "Task file: specs/login/tasks/T1.md\nSpec: specs/login/spec.md\nTest command: run-tests"
-
 
 END = {"type": "turn_ended", "status": "success"}  # The last line of a Cursor transcript whose agent has finished.
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # No proxy between the test and the server.
@@ -73,9 +71,36 @@ class Base(unittest.TestCase):
         cursor = tempfile.TemporaryDirectory()  # The Cursor folder of the tests.
         self.addCleanup(cursor.cleanup)
         self.cursor = Path(cursor.name)
-        environment = patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config.name, "CURSOR_CONFIG_DIR": cursor.name})
+        home = tempfile.TemporaryDirectory()  # The home folder of the tests: `specs` in it holds every project.
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name).resolve()
+        environment = patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config.name, "CURSOR_CONFIG_DIR": cursor.name,
+                                              "HOME": str(self.home), "USERPROFILE": str(self.home)})
         environment.start()
         self.addCleanup(environment.stop)
+
+    @property
+    def specs(self):
+        """Where the features of the project are: `~/specs/<name of the folder of the project root>`."""
+        return self.home / "specs" / self.root.name
+
+    @property
+    def prompt(self):
+        """The prompt that starts an agent on the task T1 of the feature login: it names the task file."""
+        return f"Task file: {self.specs}/login/tasks/T1.md\nSpec: {self.specs}/login/spec.md\nTest command: run-tests"
+
+    def project(self, name):
+        """Another project root, with the feature login."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name).resolve() / name
+        root.mkdir()
+        progress.create(root, "login", "run-tests", TASKS)
+        return root
+
+    def feature(self, snapshot, feature="login"):
+        """The feature of this project in a snapshot."""
+        return next(f for f in snapshot["features"] if (f["project"], f["feature"]) == (self.root.name, feature))
 
     def create(self, feature="login", tasks=TASKS):
         progress.create(self.root, feature, "run-tests", tasks)
@@ -92,7 +117,7 @@ class Base(unittest.TestCase):
 
     def changed(self, feature="login"):
         """The time of the last change of the progress file of a feature."""
-        return (self.root / "specs" / feature / "progress.json").stat().st_mtime
+        return (self.specs / feature / "progress.json").stat().st_mtime
 
     def transcript(self, agent_id, agent_type, prompt, lines=(), finished=True, session="s1", folder=None,
                    started=PROMPT_TIME):
@@ -125,7 +150,7 @@ class Base(unittest.TestCase):
 class SnapshotTest(Base):
     def setUp(self):
         super().setUp()
-        self.view = web.View(self.root)
+        self.view = web.View(self.home / "specs")
 
     def tasks(self, feature=0):
         return {task["id"]: task for task in self.view.snapshot()["features"][feature]["tasks"]}
@@ -177,8 +202,8 @@ class SnapshotTest(Base):
                           "review_comments": [{"task": "T1", "time": "2026-12-01T10:06:00Z", "comment": REMARKS}],
                           "user_comments": []}}
         for name, data in files.items():
-            (self.root / "specs" / name).mkdir(parents=True)
-            (self.root / "specs" / name / "progress.json").write_text(json.dumps(data))
+            (self.specs / name).mkdir(parents=True)
+            (self.specs / name / "progress.json").write_text(json.dumps(data))
         features = {feature["feature"]: feature["tasks"][0]["comments"] for feature in self.view.snapshot()["features"]}
         self.assertEqual(features, {
             "old": [],
@@ -219,7 +244,49 @@ class SnapshotTest(Base):
         self.assertEqual({f["feature"]: (f["status"], f["test_command"], f["updated"]) for f in snapshot["features"]},
                          {"login": ("open", "run-tests", self.changed()),
                           "signup": ("closed", "run-tests", self.changed("signup"))})
-        self.assertEqual((snapshot["project"], snapshot["root"]), (self.root.name, str(self.root)))
+        self.assertEqual(snapshot["specs"], "~/specs")
+        self.assertEqual({(f["project"], f["root"], f["folder"]) for f in snapshot["features"]},
+                         {(self.root.name, str(self.root), f"~/specs/{self.root.name}/login"),
+                          (self.root.name, str(self.root), f"~/specs/{self.root.name}/signup")})
+
+    def test_gives_the_features_of_every_project_newest_first(self):
+        with patch.object(progress, "_now", return_value="2026-12-01T09:00:00Z"):
+            self.create()
+        with patch.object(progress, "_now", return_value="2026-12-01T10:00:00Z"):
+            shop = self.project("shop")
+        with patch.object(progress, "_now", return_value="2026-12-01T11:00:00Z"):
+            self.create("signup", [TASKS[0]])
+        with patch.object(progress, "run_tests", return_value=(0, "all green")):
+            progress.update(shop, "login", "T2", "dev")
+        snapshot = self.view.snapshot()
+        self.assertEqual([(f["project"], f["feature"], f["root"]) for f in snapshot["features"]], [
+            (self.root.name, "signup", str(self.root)), ("shop", "login", str(shop)), (self.root.name, "login", str(self.root))])
+        self.assertEqual([(a["project"], a["feature"], a["task"]) for a in snapshot["agents"]], [("shop", "login", "T2")])
+
+    def test_two_projects_can_have_a_feature_with_the_same_name(self):
+        self.create()
+        shop = self.project("shop")
+        self.view.snapshot()
+        with patch.object(progress, "run_tests", return_value=(0, "all green")):
+            progress.update(shop, "login", "T1", "dev")
+        self.transcript("a1", "tdd-developer", "Task file: ~/specs/shop/login/tasks/T1.md",
+                        folder=re.sub(r"[^a-zA-Z0-9]", "-", str(shop)))
+        snapshot = self.view.snapshot()
+        states = {f["project"]: [task["state"] for task in f["tasks"]][0] for f in snapshot["features"]}
+        self.assertEqual(states, {"shop": "dev", self.root.name: "ready"})
+        self.assertEqual([(e["project"], e["feature"], e["task"], e["to"]) for e in snapshot["events"]],
+                         [("shop", "login", "T1", "dev")])
+        runs = {f["project"]: [run["id"] for run in f["tasks"][0]["runs"]] for f in snapshot["features"]}
+        self.assertEqual(runs, {"shop": ["a1"], self.root.name: []})
+        self.assertEqual(self.view.transcript("a1")["project"], "shop")
+
+    def test_a_feature_whose_progress_file_names_no_project_root_is_shown_without_runs(self):
+        self.create()
+        file = self.specs / "login" / "progress.json"
+        file.write_text(json.dumps({key: value for key, value in json.loads(file.read_text()).items() if key != "root"}))
+        self.transcript("a1", "tdd-developer", self.prompt)
+        feature = self.view.snapshot()["features"][0]
+        self.assertEqual((feature["root"], feature["tasks"][0]["runs"]), (None, []))
 
     def test_features_are_newest_first_by_the_time_they_were_created(self):
         for feature, created in (("alpha", "10:00"), ("beta", "09:00"), ("gamma", "11:00")):
@@ -236,8 +303,8 @@ class SnapshotTest(Base):
         started = {**task, "status": "review", "history": [{"status": "dev", "time": "2026-12-01T08:00:00Z"},
                                                            {"status": "review", "time": "2026-12-01T12:00:00Z"}]}
         for name, tasks in (("started", [task, started]), ("planned", [task])):
-            (self.root / "specs" / name).mkdir(parents=True)
-            path = self.root / "specs" / name / "progress.json"
+            (self.specs / name).mkdir(parents=True)
+            path = self.specs / name / "progress.json"
             path.write_text(json.dumps({"feature": name, "status": "open", "test_command": "run-tests", "tasks": tasks}))
             os.utime(path, (1796000000, 1796000000))
         features = self.view.snapshot()["features"]
@@ -248,7 +315,7 @@ class SnapshotTest(Base):
         self.create()
         self.create("signup", [TASKS[0]])
         text = "# Summary: login\n\n## Time and attempts\n| Task | Title |\n|---|---|\n| T1 | Reject an empty password |\n"
-        (self.root / "specs" / "login" / "summary.md").write_text(text)
+        (self.specs / "login" / "summary.md").write_text(text)
         features = {f["feature"]: f["summary"] for f in self.view.snapshot()["features"]}
         self.assertEqual(features, {"login": text, "signup": None})
 
@@ -259,12 +326,12 @@ class SnapshotTest(Base):
     def test_a_progress_file_that_cannot_be_read_does_not_hide_the_other_features(self):
         self.create()
         for name, text in (("broken", "{not json"), ("empty", "{}")):
-            (self.root / "specs" / name).mkdir()
-            (self.root / "specs" / name / "progress.json").write_text(text)
+            (self.specs / name).mkdir()
+            (self.specs / name / "progress.json").write_text(text)
         features = {feature["feature"]: feature for feature in self.view.snapshot()["features"]}
         self.assertEqual(sorted(features), ["broken", "empty", "login"])
-        self.assertIn("specs/broken/progress.json", features["broken"]["error"])
-        self.assertIn("specs/empty/progress.json", features["empty"]["error"])
+        self.assertIn(f"~/specs/{self.root.name}/broken/progress.json cannot be used", features["broken"]["error"])
+        self.assertIn(f"~/specs/{self.root.name}/empty/progress.json cannot be used", features["empty"]["error"])
         self.assertEqual(len(features["login"]["tasks"]), 4)
 
     def test_a_status_change_is_an_event_and_starts_the_time_of_the_task(self):
@@ -273,7 +340,8 @@ class SnapshotTest(Base):
         self.move("T1", "dev")
         snapshot = self.view.snapshot()
         self.assertEqual(snapshot["events"], [
-            {"time": self.changed(), "feature": "login", "task": "T1", "from": "new", "to": "dev"}])
+            {"time": self.changed(), "project": self.root.name, "feature": "login", "task": "T1", "from": "new",
+             "to": "dev"}])
         self.assertEqual(snapshot["agents"][0]["since"], self.changed())
         self.assertEqual([task["since"] for task in snapshot["features"][0]["tasks"]], [self.changed(), None, None, None])
 
@@ -312,17 +380,18 @@ class ReasoningTest(Base):
     def setUp(self):
         super().setUp()
         self.create()
-        self.view = web.View(self.root)
+        self.view = web.View(self.home / "specs")
 
     def runs(self, task_id="T1"):
-        task = next(t for t in self.view.snapshot()["features"][0]["tasks"] if t["id"] == task_id)
+        task = next(t for t in self.feature(self.view.snapshot())["tasks"] if t["id"] == task_id)
         return [(run["id"], run["agent"], run["finished"]) for run in task["runs"]]
 
     def test_each_task_lists_the_runs_of_its_agents_oldest_first(self):
-        self.transcript("a2", "tdd-reviewer", "Review the task. Task file: /home/me/specs/login/tasks/T1.md",
+        name = self.root.name
+        self.transcript("a2", "tdd-reviewer", f"Review the task. Task file: ~/specs/{name}/login/tasks/T1.md",
                         session="s2", finished=False, started="2026-11-30T23:30:00Z")
-        self.transcript("a1", "tdd-developer", PROMPT)
-        self.transcript("a3", "tdd-real-tester", "Task file: specs\\login\\tasks\\T2.md")
+        self.transcript("a1", "tdd-developer", self.prompt)
+        self.transcript("a3", "tdd-real-tester", f"Task file: C:\\Users\\me\\specs\\{name}\\login\\tasks\\T2.md")
         self.assertEqual(self.runs("T1"), [("a1", "tdd-developer", True), ("a2", "tdd-reviewer", False)])
         self.assertEqual(self.runs("T2"), [("a3", "tdd-real-tester", True)])
         self.assertEqual(self.runs("T3"), [])
@@ -330,10 +399,11 @@ class ReasoningTest(Base):
         self.assertEqual(first["started"], 1796080958.5)
 
     def test_only_the_agents_of_the_workflow_in_this_project_are_runs(self):
-        self.transcript("a1", "general-purpose", PROMPT)
+        self.transcript("a1", "general-purpose", self.prompt)
         self.transcript("a2", "tdd-developer", "Develop the task of the login feature")
-        self.transcript("a3", "tdd-developer", PROMPT, folder="-other-project")
-        self.transcript("a4", "plugin:tdd-reviewer", PROMPT)
+        self.transcript("a3", "tdd-developer", self.prompt, folder="-other-project")
+        self.transcript("a4", "plugin:tdd-reviewer", self.prompt)
+        self.transcript("a6", "tdd-developer", "Task file: ~/specs/another-project/login/tasks/T1.md")
         (self.config / "projects" / "-other-project" / "s1" / "subagents" / "agent-a5.meta.json").write_text("{not json")
         self.assertEqual(self.runs(), [("a4", "tdd-reviewer", True)])
 
@@ -342,11 +412,11 @@ class ReasoningTest(Base):
         long_root.mkdir(parents=True)
         progress.create(long_root, "login", "run-tests", TASKS)
         self.root = long_root
-        self.transcript("a1", "tdd-developer", PROMPT, folder=re.sub(r"[^a-zA-Z0-9]", "-", str(long_root))[:200] + "-1x3k")
-        self.assertEqual([run["id"] for run in web.View(long_root).snapshot()["features"][0]["tasks"][0]["runs"]], ["a1"])
+        self.transcript("a1", "tdd-developer", self.prompt, folder=re.sub(r"[^a-zA-Z0-9]", "-", str(long_root))[:200] + "-1x3k")
+        self.assertEqual(self.runs(), [("a1", "tdd-developer", True)])
 
     def test_the_transcript_of_a_run_gives_what_the_agent_said_thought_and_did(self):
-        self.transcript("a1", "tdd-developer", PROMPT, lines=[
+        self.transcript("a1", "tdd-developer", self.prompt, lines=[
             {"type": "user", "isMeta": True, "message": {"role": "user", "content": "<system-reminder>x</system-reminder>"}},
             {"type": "attachment", "attachment": {"type": "skill_listing"}},
             line("assistant", {"type": "text", "text": "I read the task first."}, time="2026-11-30T23:22:39Z"),
@@ -366,7 +436,7 @@ class ReasoningTest(Base):
                          {"id": "a1", "agent": "tdd-developer", "feature": "login", "task": "T1",
                           "started": 1796080958.5, "finished": True})
         self.assertEqual([(step["kind"], step.get("text") or step.get("summary")) for step in run["steps"]], [
-            ("prompt", PROMPT), ("text", "I read the task first."), ("tool", "run-tests"), ("tool", "src/login.py"),
+            ("prompt", self.prompt), ("text", "I read the task first."), ("tool", "run-tests"), ("tool", "src/login.py"),
             ("thinking", None), ("thinking", "The empty password is not refused."), ("tool", "src/login.py"),
             ("text", "Task: T1\nB1: RED 1 new tests failed")])
         bash, read, hidden, edit = run["steps"][2], run["steps"][3], run["steps"][4], run["steps"][6]
@@ -378,76 +448,76 @@ class ReasoningTest(Base):
 
     def test_the_summary_of_a_finished_run_is_the_last_message_of_its_agent(self):
         output = "APPROVED\n- test_rejects_empty_password"
-        self.transcript("a1", "tdd-reviewer", PROMPT, lines=[
+        self.transcript("a1", "tdd-reviewer", self.prompt, lines=[
             line("assistant", {"type": "text", "text": "I read the tests."}),
             line("assistant", {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": "run-tests"}}),
             line("user", {"type": "tool_result", "tool_use_id": "u1", "content": "all green"}),
             line("assistant", {"type": "text", "text": output})])
-        self.transcript("a2", "tdd-developer", PROMPT, finished=False,
+        self.transcript("a2", "tdd-developer", self.prompt, finished=False,
                         lines=[line("assistant", {"type": "text", "text": "I write the tests first."})])
-        self.transcript("a3", "tdd-real-tester", PROMPT,
+        self.transcript("a3", "tdd-real-tester", self.prompt,
                         lines=[line("assistant", {"type": "tool_use", "id": "u1", "name": "Bash", "input": {}})])
         self.assertEqual([self.view.transcript(agent_id)["summary"] for agent_id in ("a1", "a2", "a3")],
                          [output, None, None])
 
     def test_a_transcript_that_is_not_a_run_of_this_project_is_not_given(self):
-        self.transcript("a1", "general-purpose", PROMPT)
-        self.transcript("a2", "tdd-developer", PROMPT, lines=["not a line", {"type": "assistant"}, line("assistant", "not a block")])
+        self.transcript("a1", "general-purpose", self.prompt)
+        self.transcript("a2", "tdd-developer", self.prompt, lines=["not a line", {"type": "assistant"}, line("assistant", "not a block")])
         for agent_id in ("a1", "a9", "../a2", ""):
             self.assertIsNone(self.view.transcript(agent_id))
         self.assertEqual([step["kind"] for step in self.view.transcript("a2")["steps"]], ["prompt"])
 
     def test_a_cursor_subagent_is_a_run_named_by_the_call_of_its_main_agent(self):
-        reviewer = PROMPT + "\nFiles changed: src/login.py"
+        reviewer = self.prompt + "\nFiles changed: src/login.py"
         self.cursor_transcripts(
-            [task_call("tdd-developer", PROMPT), task_call("tdd-reviewer", reviewer),
-             task_call("explore", "Look at specs/login/tasks/T2.md"), task_call("tdd-developer", PROMPT)],
+            [task_call("tdd-developer", self.prompt), task_call("tdd-reviewer", reviewer),
+             task_call("explore", f"Look at {self.specs}/login/tasks/T2.md"), task_call("tdd-developer", self.prompt)],
             {"a1": [said("user", f"<user_query>\n{reviewer}\n</user_query>"), said("assistant", "REJECTED")],
-             "b2": [said("user", PROMPT), said("assistant", "Task: T1"), END],
-             "c3": [said("user", "Look at specs/login/tasks/T2.md"), END],
-             "d4": [said("user", "Task file: specs/login/tasks/T3.md"), END]}, ages=["b2", "a1", "c3", "d4"])
+             "b2": [said("user", self.prompt), said("assistant", "Task: T1"), END],
+             "c3": [said("user", f"Look at {self.specs}/login/tasks/T2.md"), END],
+             "d4": [said("user", f"Task file: {self.specs}/login/tasks/T3.md"), END]}, ages=["b2", "a1", "c3", "d4"])
         self.assertEqual(self.runs("T1"), [("b2", "tdd-developer", True), ("a1", "tdd-reviewer", False)])
         self.assertEqual(self.runs("T2"), [])
         self.assertEqual(self.runs("T3"), [("d4", None, True)])
 
     def test_a_cursor_project_is_found_by_its_path_or_by_the_workspace_file_of_its_folder(self):
         self.root = self.root / ".app.v2"
+        self.root.mkdir()
         progress.create(self.root, "login", "run-tests", TASKS)
-        self.view = web.View(self.root)
         folder = str(self.root.parent).strip("/").replace("/", "-") + "-app-v2"
-        self.cursor_transcripts([task_call("tdd-developer", PROMPT)], {"b2": [said("user", PROMPT)]}, folder=folder)
-        self.cursor_transcripts([task_call("tdd-developer", PROMPT)], {"a1": [said("user", PROMPT)]}, folder="any-name")
+        self.cursor_transcripts([task_call("tdd-developer", self.prompt)], {"b2": [said("user", self.prompt)]}, folder=folder)
+        self.cursor_transcripts([task_call("tdd-developer", self.prompt)], {"a1": [said("user", self.prompt)]}, folder="any-name")
         self.assertEqual(self.runs(), [("b2", "tdd-developer", False)])
         (self.cursor / "projects" / "any-name" / ".workspace-trusted").write_text(json.dumps({"workspacePath": str(self.root)}))
         self.assertEqual(sorted(self.runs()), [("a1", "tdd-developer", False), ("b2", "tdd-developer", False)])
 
     def test_the_transcript_of_a_cursor_run_gives_what_the_agent_said_and_did(self):
-        self.cursor_transcripts([task_call("tdd-real-tester", PROMPT)], {"a1": [
-            said("user", f"<user_query>\n{PROMPT}\n</user_query>"),
+        self.cursor_transcripts([task_call("tdd-real-tester", self.prompt)], {"a1": [
+            said("user", f"<user_query>\n{self.prompt}\n</user_query>"),
             said("assistant", "I run the program.", {"type": "tool_use", "name": "Shell", "input": {"command": "./login ''"}}),
             said("assistant", "PASSED"), END]})
         run = self.view.transcript("a1")
         self.assertEqual({key: run[key] for key in ("agent", "feature", "task", "finished", "source")},
                          {"agent": "tdd-real-tester", "feature": "login", "task": "T1", "finished": True, "source": "cursor"})
         self.assertEqual([(step["kind"], step.get("text") or step.get("summary"), step["time"]) for step in run["steps"]],
-                         [("prompt", PROMPT, None), ("text", "I run the program.", None), ("tool", "./login ''", None),
+                         [("prompt", self.prompt, None), ("text", "I run the program.", None), ("tool", "./login ''", None),
                           ("text", "PASSED", None)])
         self.assertIsNone(run["steps"][2]["result"])
-        self.transcript("c1", "tdd-developer", PROMPT)
+        self.transcript("c1", "tdd-developer", self.prompt)
         self.assertEqual(self.view.transcript("c1")["source"], "claude")
 
     def test_the_folder_of_claude_code_is_in_the_home_folder_by_default(self):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
             os.environ.pop("CLAUDE_CONFIG_DIR")
             self.config = Path(home) / ".claude"
-            self.transcript("a1", "tdd-developer", PROMPT)
+            self.transcript("a1", "tdd-developer", self.prompt)
             self.assertEqual(self.runs(), [("a1", "tdd-developer", True)])
 
 
 class HttpTest(Base):
     def setUp(self):
         super().setUp()
-        self.server = web.server(self.root, "127.0.0.1", 0)
+        self.server = web.server(self.home / "specs", "127.0.0.1", 0)
         self.addCleanup(self.server.server_close)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
@@ -470,7 +540,7 @@ class HttpTest(Base):
 
     def test_the_api_gives_the_transcript_of_a_run(self):
         self.create()
-        self.transcript("a1", "tdd-developer", PROMPT, lines=[line("assistant", {"type": "text", "text": "Done."})])
+        self.transcript("a1", "tdd-developer", self.prompt, lines=[line("assistant", {"type": "text", "text": "Done."})])
         status, headers, text = get(self.url + "/api/transcript/a1")
         self.assertEqual((status, headers.get_content_type(), headers["Cache-Control"]),
                          (200, "application/json", "no-store"))
@@ -478,9 +548,9 @@ class HttpTest(Base):
 
     def test_no_file_of_the_project_is_served(self):
         self.create()
-        self.transcript("a1", "general-purpose", PROMPT)
-        for path in ("/specs/login/progress.json", "/web.py", "/api", "/api/transcript/a1", "/api/transcript/a9",
-                     "/api/transcript/..%2Fa1"):
+        self.transcript("a1", "general-purpose", self.prompt)
+        for path in ("/specs/login/progress.json", f"/{self.root.name}/login/progress.json", "/web.py", "/api",
+                     "/api/transcript/a1", "/api/transcript/a9", "/api/transcript/..%2Fa1"):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 get(self.url + path)
             self.assertEqual(caught.exception.code, 404)
@@ -497,23 +567,29 @@ class CommandLineTest(Base):
         self.assertRegex(line, ADDRESS)
         return process, re.search(ADDRESS, line).group()
 
-    def test_serves_the_current_folder_and_leaves_no_bytecode_in_the_project(self):
+    def test_serves_the_specs_of_the_home_folder_and_leaves_no_bytecode_in_the_project(self):
         folder = self.root / "mcp-servers" / "tdd-progress"
         folder.mkdir(parents=True)
         for name in ("web.py", "web.html", "progress.py"):
             shutil.copy(Path(web.__file__).with_name(name), folder)
         self.create()
-        _, address = self.start(folder / "web.py", cwd=self.root)
-        self.assertEqual(json.loads(get(address + "api/progress")[2])["features"][0]["feature"], "login")
+        self.project("shop")
+        with tempfile.TemporaryDirectory() as elsewhere:  # The page does not depend on the folder it is started from.
+            _, address = self.start(folder / "web.py", cwd=elsewhere)
+            snapshot = json.loads(get(address + "api/progress")[2])
+        self.assertEqual(sorted((f["project"], f["feature"]) for f in snapshot["features"]),
+                         sorted([(self.root.name, "login"), ("shop", "login")]))
         self.assertIn("<title>", get(address)[2])
         self.assertEqual(sorted(path.name for path in folder.iterdir()), ["progress.py", "web.html", "web.py"])
 
-    def test_root_gives_the_project_to_serve(self):
+    def test_specs_gives_another_folder_of_specs_to_serve(self):
         self.create()
         with tempfile.TemporaryDirectory() as elsewhere:
-            _, address = self.start(Path(web.__file__).resolve(), "--root", str(self.root), cwd=elsewhere)
+            moved = Path(elsewhere).resolve() / "all-specs"
+            shutil.move(self.home / "specs", moved)
+            _, address = self.start(Path(web.__file__).resolve(), "--specs", str(moved), cwd=elsewhere)
             snapshot = json.loads(get(address + "api/progress")[2])
-        self.assertEqual((snapshot["root"], snapshot["features"][0]["feature"]), (str(self.root), "login"))
+        self.assertEqual((snapshot["specs"], [f["feature"] for f in snapshot["features"]]), (str(moved), ["login"]))
 
     def test_a_busy_port_is_refused_with_the_reason(self):
         error = io.StringIO()
@@ -521,7 +597,7 @@ class CommandLineTest(Base):
             busy.bind(("127.0.0.1", 0))
             busy.listen()
             port = busy.getsockname()[1]
-            code = web.main(["--root", str(self.root), "--port", str(port)])
+            code = web.main(["--specs", str(self.home / "specs"), "--port", str(port)])
         self.assertEqual(code, 1)
         self.assertIn(f"ERROR: cannot listen on 127.0.0.1 port {port}", error.getvalue())
 
@@ -530,7 +606,7 @@ class CommandLineTest(Base):
             output = io.StringIO()
             with patch("webbrowser.open") as browser, contextlib.redirect_stdout(output), \
                     patch.object(ThreadingHTTPServer, "serve_forever", side_effect=KeyboardInterrupt):
-                code = web.main(["--root", str(self.root), "--port", "0", *arguments])
+                code = web.main(["--specs", str(self.home / "specs"), "--port", "0", *arguments])
             self.assertEqual((code, browser.call_count), (0, opened))
             self.assertRegex(output.getvalue(), ADDRESS)
             self.assertEqual([call.args[0] for call in browser.call_args_list],
