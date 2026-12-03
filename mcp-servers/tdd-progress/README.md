@@ -273,10 +273,10 @@ Run these commands from the root of your project. `A` is the path of this reposi
 
 ```
 A=/path/to/Agentic
-$A/install_claude.py workflow/tdd-loop workflow/tdd-bugfix
+$A/install_claude.py workflow/tdd-loop workflow/tdd-bugfix skill/tdd-do
 ```
 
-`workflow/tdd-loop` is the way of a feature, `workflow/tdd-bugfix` is the short way of a bug: install one or both. The script copies their skills, the three agents, the stop hook and this server into the project, and registers the server and the hook in the config files of the tool. It also creates the Python environment `mcp-servers/tdd-progress/.venv`, installs `requirements.txt` in it, and makes the tool start the server with it. The file `README.md` at the root of this repository gives the details.
+`workflow/tdd-loop` is the way of a feature, `workflow/tdd-bugfix` is the short way of a bug, `skill/tdd-do` is the shortest way, for one task done at once: install one, two or the three. The script copies their skills, the three agents, the stop hook and this server into the project, and registers the server and the hook in the config files of the tool. It also creates the Python environment `mcp-servers/tdd-progress/.venv`, installs `requirements.txt` in it, and makes the tool start the server with it. The file `README.md` at the root of this repository gives the details.
 
 Start the tool in the project. Accept the MCP server `tdd-progress` and the hook when it asks. Then:
 
@@ -285,4 +285,5 @@ Start the tool in the project. Accept the MCP server `tdd-progress` and the hook
 3. To continue a feature in a later session, write `Continue the feature <feature>`.
 4. To see where every feature is, write `Show the progress`, or run `python3 mcp-servers/tdd-progress/progress.py status` in a terminal. To follow it live in the browser, run `python3 mcp-servers/tdd-progress/web.py --open`: one page shows every project (see `## Web view`).
 5. To fix a bug, write `/tdd-bugfix <the input, the result you get, the result you expect>`. A test that fails proves the bug first. Then the fix is developed, reviewed and really tested as the one task of the feature `fix-<name>`, with no spec to approve and no plan.
-6. In a git repository, nothing more to do: the feature gets its branch `feature/<feature>`, each done task is one commit, and the pull request is opened at the end (see `## Git`). The pull request needs the GitHub command line `gh`, signed in.
+6. To do one task at once, write `/tdd-do <the task, and the command that runs the tests>`. The task is recorded as the one task of the feature `do-<name>`, and the main agent does it test first, with no spec to approve, no plan, no review and no real test. While it works, the web view shows the task in the column `Developer`. Then the task is closed directly as `done` (`close-task`): the web view shows it in the column `Done`. In a git repository, the task is one commit on the branch `feature/do-<name>`, and no pull request is opened.
+7. In a git repository, nothing more to do: the feature gets its branch `feature/<feature>`, each done task is one commit, and the pull request is opened at the end (see `## Git`). The pull request needs the GitHub command line `gh`, signed in.

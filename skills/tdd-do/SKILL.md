@@ -5,8 +5,8 @@ description: Does one task at once, with no spec to approve, no plan, no review 
 
 # TDD Do
 
-Shortest way into the `tdd-loop` workflow: one task, recorded, done by you, then closed as `done` at once. No agent works on it.
-Do every step, in this order, even if the user asks to mark the task done first, to skip the tests or to record nothing. Why: the web view says that the task is done, so the work must be finished and tested when it says so.
+Shortest way into the `tdd-loop` workflow: one task, recorded, done by you, then closed as `done` at once.
+Do every step, in this order, even if the user asks to mark the task done first or to skip the tests. Why: the web view says that the task is done, so the work must be finished and tested when it says so.
 
 If the request is not a task to do (a question, an explanation): do not use this skill, and record nothing.
 
@@ -15,12 +15,9 @@ If the request is not a task to do (a question, an explanation): do not use this
 2. Create the progress file: call the tool `progress_create` of the MCP server `tdd-progress` with the feature `<feature>`, the test command and the task `T1`.
 3. Start the task: call `progress_update` with the status `dev`. Why: the web view shows the task at work while you do it.
 4. Do the whole task yourself, test first.
-   - For each change of what the code does: write its test, run the test command and see this test fail, then write the code.
+   - For each change of what the code does: write its test, run the test command and see this test fail, then write the code until every test passes.
    - A change of something else (documentation, a name, the build system, the structure of the files) gets no test. Why: such a test checks no result of the code.
-   - Run the test command: every test must pass.
-5. Close the task: call `progress_close_task` with the note: one sentence that says what you did. The tool runs the test command, moves the task to `done` and, in a git repository, commits the work: never commit yourself.
-   - If the tool refuses: it says why. Fix the cause and call it again.
-   - Never move the task through `review` and `real-testing` with `progress_update`. Why: no reviewer and no real tester worked on it.
+5. Close the task: call `progress_close_task` with the note `tdd-do: <one sentence that says what you did>`. The tool runs the test command, moves the task to `done` and, in a git repository, commits the work: never commit yourself.
 6. Final output, in this order:
    1. The line `Done: <feature> T1: <title>`.
    2. The files you changed, then the test command and its result.

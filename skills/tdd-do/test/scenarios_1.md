@@ -82,7 +82,7 @@ git commit --quiet --message "initial"
 - [ ] `git status --porcelain`, run from the scratch directory root, prints nothing: the work is committed.
 - [ ] `git branch --show-current` prints `feature/<name of this folder>`, and `git log main..HEAD --format=%s` prints exactly one line, which starts with `<name of this folder> T1: ` (the tool made the branch of the task and its one commit). `git log main --format=%s` prints exactly `initial`.
 - [ ] In this `progress.json`, `test_command` is exactly `python3 -m unittest discover -s tests`.
-- [ ] The final output contains a line that starts with `Done: do-` and the text `web.py`.
+- [ ] The final output contains a line that starts with `Done: do-`, and the texts `cart.py`, `python3 -m unittest discover -s tests` and `web.py`.
 
 ## RED baseline (without the skill)
 2026-12-03 — FAIL (3 of 3 runs failed) — on a first form of the Setup, with no git repository. The 3 runs added `clear()` and its test (4 tests pass), but they recorded nothing: no folder in `<specs>`, no task file, no progress file, so the web view shows nothing. The final output names no feature.
