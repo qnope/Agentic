@@ -350,7 +350,7 @@ class SnapshotTest(Base):
 
     def test_a_spec_without_heading_has_the_name_of_its_feature_and_one_without_status_line_has_no_status(self):
         self.spec("export", text="Status:   approved  \n\n## Goal\nExport the data.\n")
-        self.spec("import", text="# Spec: import\n\n## Goal\nImport the data. Status: unknown\n")
+        self.spec("import", text="# Spec: import \r\n\r\n## Goal\r\nImport the data. Status: unknown\r\n")
         self.spec("empty", text="")
         specs = {f["feature"]: (f["spec"]["title"], f["spec"]["status"]) for f in self.view.snapshot()["features"]}
         self.assertEqual(specs, {"export": ("export", "approved"), "import": ("Spec: import", None),

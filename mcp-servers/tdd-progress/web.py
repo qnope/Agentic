@@ -5,7 +5,8 @@ One page shows every project: the features of all the projects are in `~/specs/<
 Start it from any folder: `python3 mcp-servers/tdd-progress/web.py`, then open the address it prints.
 `--specs <folder>` gives another folder than `~/specs`.
 The page `web.html` asks `/api/progress` every second: the answer is read again from each
-`<specs>/<project>/<feature>/progress.json` and its `summary.md`.
+`<specs>/<project>/<feature>/progress.json`, its `spec.md` and its `summary.md`.
+A feature is shown as soon as it has a `spec.md`, with the title and the status of this spec: it needs no task.
 `/api/transcript/<agent id>` gives what one agent said, thought and did. Claude Code writes it in its own folder,
 `~/.claude/projects/<project>/<session>/subagents/agent-<agent id>.jsonl`, and Cursor in
 `~/.cursor/projects/<project>/agent-transcripts/<conversation>/subagents/<agent id>.jsonl`.
@@ -34,6 +35,11 @@ AGENTS = {"dev": "tdd-developer", "review": "tdd-reviewer", "real-testing": "tdd
 # Who rejected a task, as `progress.comment` names it -> the agent. The user is the real tester.
 REJECTED_BY = {"review": "tdd-reviewer", "user": "tdd-real-tester"}
 MAX_EVENTS = 100
+# The file of the spec of a feature. It is also the key of the status of the spec, next to the ids of the tasks, in
+# what the view saw: no task id has a dot.
+SPEC = "spec.md"
+SPEC_TITLE = re.compile(r"^#[ \t]+(\S.*?)[ \t]*$", re.MULTILINE)       # The first heading: `# Spec: login`.
+SPEC_STATUS = re.compile(r"^Status:[ \t]*(\S.*?)[ \t]*$", re.MULTILINE)  # `Status: draft`, then `Status: approved`.
 PAGE = Path(__file__).with_name("web.html")
 AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
 QUERY = re.compile(r"\s*<user_query>\s*(.*?)\s*</user_query>\s*", re.DOTALL)  # How Cursor wraps a prompt.
@@ -217,14 +223,37 @@ def _summary_file(path):
         return None
 
 
-def _feature(path):
-    """Read one progress file. Return the feature as the page shows it, or with `error` when the file cannot be used.
+def _spec(folder):
+    """The spec of a feature as the page shows it: its title, its status and the time of its last write. None when
+    the folder has no `spec.md` that can be read.
 
-    `project` is the name of the folder that holds the feature. `root` is the project root that the file names, or
-    None. `folder` is the folder of the feature, as the page shows it. `created` is when the feature was created:
-    the page shows the newest feature first. `summary` is its summary file."""
-    feature = {"project": path.parent.parent.name, "feature": path.parent.name, "root": None,
-               "folder": _short(path.parent), "updated": None, "created": None, "summary": _summary_file(path)}
+    The title is the first heading of the file, else the name of the feature. The status is what its line `Status:`
+    says: the skill tdd-elaborate writes `draft`, then `approved`. It is None when the file has no such line."""
+    try:
+        with (folder / SPEC).open(encoding="utf-8", errors="replace") as file:
+            text = file.read(MAX_TEXT)
+        updated = (folder / SPEC).stat().st_mtime
+    except OSError:
+        return None
+    title, status = SPEC_TITLE.search(text), SPEC_STATUS.search(text)
+    return {"title": title[1] if title else folder.name, "status": status[1] if status else None, "updated": updated}
+
+
+def _feature(folder):
+    """Read the folder of one feature. Return the feature as the page shows it, or with `error` when its progress file
+    cannot be used. None when the folder has no progress file and no spec.
+
+    `project` is the name of the folder that holds the feature. `root` is the project root that the progress file
+    names, or None. `folder` is the folder of the feature, as the page shows it. `created` is when the feature was
+    created: the page shows the newest feature first. `summary` is its summary file. `spec` is its spec, or None.
+    A feature that has a spec and no progress file has no task yet: its status is None, and it is dated by the last
+    write of its spec."""
+    path, spec = folder / "progress.json", _spec(folder)
+    feature = {"project": folder.parent.name, "feature": folder.name, "root": None, "folder": _short(folder),
+               "updated": None, "created": None, "summary": _summary_file(path), "spec": spec}
+    if not path.exists():
+        return spec and {**feature, "status": None, "test_command": None, "tasks": [],
+                         "updated": spec["updated"], "created": spec["updated"]}
     try:
         feature["updated"] = feature["created"] = path.stat().st_mtime
         data = json.loads(path.read_text())
@@ -254,8 +283,8 @@ class View:
 
     def __init__(self, specs):
         self.specs = Path(specs).expanduser().resolve()
-        self.seen = {}    # (project, feature) -> {None: status of the feature, task id: status of the task}
-        self.since = {}   # (project, feature, task id) -> time of the last change that was seen
+        self.seen = {}    # (project, feature) -> {None: status of the feature, SPEC: of its spec, task id: of the task}
+        self.since = {}   # (project, feature, task id or SPEC) -> time of the last change that was seen
         self.events = []  # The changes that were seen, newest first.
         self.prompts = {}  # transcript -> (feature, task, start) named by its first line, or None: it never changes.
         self.first = {}    # Cursor transcript -> the text of its first line: it never changes.
@@ -338,9 +367,11 @@ class View:
                 "transcript": path, "updated": stat.st_mtime}
 
     def _features(self):
-        """Read every feature of every project, newest first. Two features of the same time: by project, then by name."""
-        paths = sorted(self.specs.glob("*/*/progress.json"))
-        return sorted((_feature(path) for path in paths), key=lambda feature: -(feature["created"] or 0))
+        """Read every feature of every project, newest first. Two features of the same time: by project, then by name.
+
+        A feature is a folder that holds a progress file or a spec."""
+        folders = sorted({path.parent for name in ("progress.json", SPEC) for path in self.specs.glob(f"*/*/{name}")})
+        return sorted(filter(None, map(_feature, folders)), key=lambda feature: -(feature["created"] or 0))
 
     def _runs(self, features):
         """Every run of an agent of the workflow in the projects of the features, oldest first, by agent id.
@@ -376,14 +407,20 @@ class View:
         return {**{key: value for key, value in run.items() if key != "transcript"}, "steps": steps, "summary": summary}
 
     def _compare(self, feature):
-        """Record what changed in a feature since the last look. The time of a change is the time of the file."""
-        name = feature["project"], feature["feature"]
-        now = {None: feature["status"], **{task["id"]: task["status"] for task in feature["tasks"]}}
+        """Record what changed in a feature since the last look: the status of the feature, of its spec and of each task.
+
+        A status that appears is not a change: a new task, or the status of a feature that gets its tasks. The time of
+        a change is the time of the file that holds the status: the spec for its own status, else the progress file."""
+        name, spec = (feature["project"], feature["feature"]), feature["spec"] or {}
+        now = {None: feature["status"], SPEC: spec.get("status"),
+               **{task["id"]: task["status"] for task in feature["tasks"]}}
         before, self.seen[name] = self.seen.get(name, now), now
         for key, status in now.items():
-            if before.get(key, status) != status:
-                self.since[(*name, key)] = feature["updated"]
-                self.events.insert(0, {"time": feature["updated"], "project": name[0], "feature": name[1], "task": key,
+            if None not in (before.get(key), status) and before[key] != status:
+                at = spec["updated"] if key == SPEC else feature["updated"]
+                self.since[(*name, key)] = at
+                self.events.insert(0, {"time": at, "project": name[0], "feature": name[1],
+                                       "task": None if key == SPEC else key, "spec": key == SPEC,
                                        "from": before[key], "to": status})
         del self.events[MAX_EVENTS:]
         for task in feature["tasks"]:
