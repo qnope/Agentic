@@ -44,9 +44,9 @@ class ServerTest(unittest.TestCase):
     def call(self, *calls):
         return asyncio.run(session(server.server, calls))
 
-    def test_exposes_the_eight_tools(self):
+    def test_exposes_the_ten_tools(self):
         names, _ = self.call()
-        self.assertEqual(names, ["progress_create", "progress_next", "progress_pull_request",
+        self.assertEqual(names, ["progress_close_feature", "progress_close_task", "progress_create", "progress_next", "progress_pull_request",
                                  "progress_review_comment", "progress_status", "progress_summary",
                                  "progress_update", "progress_user_comment"])
 
@@ -99,6 +99,43 @@ class ServerTest(unittest.TestCase):
         stored = json.loads((self.specs / "login" / "progress.json").read_text())
         self.assertEqual((len(stored["review_comments"]), len(stored["user_comments"])), (1, 1))
 
+    def test_closes_a_task_directly_whatever_its_status(self):
+        note = "The human partner tested it by hand."
+        _, results = self.call(
+            ("progress_create", CREATE),
+            ("progress_update", {"feature": "login", "task_id": "T1", "status": "dev"}),
+            ("progress_close_task", {"feature": "login", "task_id": "T1", "note": note}),
+            ("progress_close_task", {"feature": "login", "task_id": "T2", "note": " "}),
+            ("progress_close_task", {"feature": "login", "task_id": "T1", "note": note}),
+            ("progress_close_task", {"feature": "login", "task_id": "T2", "note": note}),
+            ("progress_next", {"feature": "login"}),
+        )
+        self.assertEqual([result.is_error for result in results], [False, False, False, True, True, False, False])
+        closed = json.loads(text(results[2]))
+        self.assertEqual((closed["status"], closed["closed"], closed["commit"]), ("done", note, ""))
+        self.assertIn("needs a note", text(results[3]))
+        self.assertIn("already done", text(results[4]))
+        self.assertTrue(json.loads(text(results[6]))["finished"])
+        stored = json.loads((self.specs / "login" / "progress.json").read_text())
+        self.assertEqual([(task["status"], task["closed"]) for task in stored["tasks"]], [("done", note)] * 2)
+
+    def test_closes_a_feature_whose_tasks_are_all_done(self):
+        note = "The human partner tested it by hand."
+        _, results = self.call(
+            ("progress_create", {**CREATE, "tasks": TASKS[:1]}),
+            ("progress_close_feature", {"feature": "login"}),
+            ("progress_close_task", {"feature": "login", "task_id": "T1", "note": note}),
+            ("progress_close_feature", {"feature": "login"}),
+            ("progress_close_feature", {"feature": "signup"}),
+        )
+        self.assertEqual([result.is_error for result in results], [False, True, False, False, True])
+        self.assertIn("login: task T1 is 'new', not 'done'", text(results[1]))
+        self.assertEqual((json.loads(text(results[3]))["status"], json.loads(text(results[3]))["finished"]),
+                         ("closed", True))
+        self.assertIn("no progress file", text(results[4]))
+        stored = json.loads((self.specs / "login" / "progress.json").read_text())
+        self.assertEqual(stored["status"], "closed")
+
     def test_refused_move_returns_the_reason(self):
         _, results = self.call(
             ("progress_create", CREATE),
@@ -116,7 +153,7 @@ class ServerTest(unittest.TestCase):
         process = StdioServerParameters(command=sys.executable, args=[script], cwd=str(self.root),
                                         env={k: v for k, v in os.environ.items() if k != "TDD_PROGRESS_ROOT"})
         names, results = asyncio.run(session(process, [("progress_create", CREATE)]))
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 10)
         self.assertFalse(results[0].is_error)
         self.assertTrue((self.specs / "login" / "progress.json").exists())
 
