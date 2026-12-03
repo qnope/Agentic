@@ -73,6 +73,7 @@ One feature is one folder in the home folder of the user, not in the project tha
 - Why a task was rejected is kept in two lists of the file. `review_comments`: what the reviewer said when it rejected a task. `user_comments`: what the user said when it rejected a task; the user is the real tester, which uses the product as a real user. Each entry has the task, the time and the comment. The workflow adds an entry at each rejection, with `progress_review_comment` or `progress_user_comment`. A comment is refused when it is empty, when it is not a rejection (the first line of a review comment is `REJECTED`, the first line of a user comment is `FAILED`), when the task is unknown and when the feature is closed.
 - `create` refuses a duplicate id, an unknown dependency, a dependency cycle, a feature that has already started, and a feature of another project that has the same folder name.
 - `verify` looks at every feature that is `open` and has at least one task out of `new`. It fails while a task is not `done` or the test command fails. When both checks pass, the feature becomes `closed`.
+- `close-feature` (the MCP tool `progress_close_feature`) closes one feature, with the same two checks: it is refused while a task is not `done` or the test command fails. It pushes nothing and opens no pull request: `pr` does that. A feature that is already closed stays closed.
 
 ## Git
 
@@ -119,6 +120,7 @@ Limits:
 | `progress_next(feature)` | Lists the `ready` tasks (new, all dependencies done), the tasks in `dev`, `review` and `real-testing`, the `waiting` ones, `finished` and the `test_command`. `folder` is the full path of the folder of the feature. Each task has `path`: the full path of its task file. |
 | `progress_update(feature, task_id, status, note)` | Moves one task to its next status. `note` is the output of the reviewer or of the real tester: required for `real-testing`, for `done` and for a rejection. Creates and merges the worktree of a parallel task. |
 | `progress_close_task(feature, task_id, note)` | Closes one task directly: moves it to `done` whatever its status, with no review and no real test. `note` is required: why. It runs the test command, merges the worktree and commits, as the move to `done` does. |
+| `progress_close_feature(feature)` | Closes one feature whose tasks are all done and whose test command passes. No push and no pull request. |
 | `progress_review_comment(feature, task_id, comment)` | Adds why the reviewer rejected the task to `review_comments`. |
 | `progress_user_comment(feature, task_id, comment)` | Adds why the user (the real tester) rejected the task to `user_comments`. |
 | `progress_summary(feature)` | Gives, for each task, its attempts, its time and its comments, and the same as a table (see `## Summary`). `folder` is the full path of the folder of the feature: `summary.md` goes there. |
@@ -148,6 +150,7 @@ python3 mcp-servers/tdd-progress/progress.py create <feature> --test-command "<c
 python3 mcp-servers/tdd-progress/progress.py next <feature>
 python3 mcp-servers/tdd-progress/progress.py update <feature> <task> <dev|review|real-testing|done> [--note "<agent output>"]
 python3 mcp-servers/tdd-progress/progress.py close-task <feature> <task> "<why the task is done with no review and no real test>"
+python3 mcp-servers/tdd-progress/progress.py close-feature <feature>
 python3 mcp-servers/tdd-progress/progress.py review-comment <feature> <task> "<REJECTED output of the reviewer>"
 python3 mcp-servers/tdd-progress/progress.py user-comment <feature> <task> "<FAILED output of the real tester>"
 python3 mcp-servers/tdd-progress/progress.py summary <feature>
@@ -273,10 +276,10 @@ Run these commands from the root of your project. `A` is the path of this reposi
 
 ```
 A=/path/to/Agentic
-$A/install_claude.py workflow/tdd-loop workflow/tdd-bugfix
+$A/install_claude.py workflow/tdd-loop workflow/tdd-bugfix skill/tdd-do
 ```
 
-`workflow/tdd-loop` is the way of a feature, `workflow/tdd-bugfix` is the short way of a bug: install one or both. The script copies their skills, the three agents, the stop hook and this server into the project, and registers the server and the hook in the config files of the tool. It also creates the Python environment `mcp-servers/tdd-progress/.venv`, installs `requirements.txt` in it, and makes the tool start the server with it. The file `README.md` at the root of this repository gives the details.
+`workflow/tdd-loop` is the way of a feature, `workflow/tdd-bugfix` is the short way of a bug, `skill/tdd-do` is the shortest way, for one task done at once: install one, two or the three. The script copies their skills, the three agents, the stop hook and this server into the project, and registers the server and the hook in the config files of the tool. It also creates the Python environment `mcp-servers/tdd-progress/.venv`, installs `requirements.txt` in it, and makes the tool start the server with it. The file `README.md` at the root of this repository gives the details.
 
 Start the tool in the project. Accept the MCP server `tdd-progress` and the hook when it asks. Then:
 
@@ -285,4 +288,5 @@ Start the tool in the project. Accept the MCP server `tdd-progress` and the hook
 3. To continue a feature in a later session, write `Continue the feature <feature>`.
 4. To see where every feature is, write `Show the progress`, or run `python3 mcp-servers/tdd-progress/progress.py status` in a terminal. To follow it live in the browser, run `python3 mcp-servers/tdd-progress/web.py --open`: one page shows every project (see `## Web view`).
 5. To fix a bug, write `/tdd-bugfix <the input, the result you get, the result you expect>`. A test that fails proves the bug first. Then the fix is developed, reviewed and really tested as the one task of the feature `fix-<name>`, with no spec to approve and no plan.
-6. In a git repository, nothing more to do: the feature gets its branch `feature/<feature>`, each done task is one commit, and the pull request is opened at the end (see `## Git`). The pull request needs the GitHub command line `gh`, signed in.
+6. To do one task at once, write `/tdd-do <the task, and the command that runs the tests>`. The task is recorded as the one task of the feature `do-<name>`, and the main agent does it test first, with no spec to approve, no plan, no review and no real test. While it works, the web view shows the task in the column `Developer`. Then the task is closed directly as `done` (`close-task`) and the feature is closed (`close-feature`): the web view shows the task in the column `Done` of a feature that is `closed`. In a git repository, the task is one commit on the branch `feature/do-<name>`, and no pull request is opened.
+7. In a git repository, nothing more to do: the feature gets its branch `feature/<feature>`, each done task is one commit, and the pull request is opened at the end (see `## Git`). The pull request needs the GitHub command line `gh`, signed in.

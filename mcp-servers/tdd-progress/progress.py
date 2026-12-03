@@ -6,6 +6,7 @@ One feature = one folder `~/specs/<project>/<feature>/` holding `spec.md`, `task
 of a feature is in the project.
 A task goes new -> dev -> review -> real-testing -> done. A review or a real test can send it back to dev,
 with no limit. `close_task` moves a task to done directly, whatever its status, with a note that says why.
+`close_feature` closes a feature whose tasks are all done, with no pull request.
 Each move keeps its time. Why the reviewer and the user (the real tester) rejected a task is kept
 in the lists `review_comments` and `user_comments`. `summary` gives the attempts, the time and the comments of each task.
 In a git repository, a feature gets its own branch, each done task is one commit, and `pr` opens the pull request:
@@ -629,6 +630,15 @@ def verify(root):
     return problems
 
 
+@_exclusive
+def close_feature(root, feature):
+    """Close one feature: every task is done and the test command passes. No push and no pull request."""
+    problems = _close(root, _load(root, feature))
+    if problems:
+        raise ProgressError("\n".join(problems))
+    return status(root, feature)
+
+
 def open_pull_request(root, branch, title, body):
     """Open the pull request of a pushed branch with the GitHub command line. Return (exit code, output)."""
     return _run(["gh", "pr", "create", "--head", branch, "--title", title, "--body", body], root)
@@ -681,6 +691,8 @@ def main(argv=None):
     close.add_argument("feature")
     close.add_argument("task")
     close.add_argument("note", help="why the task is done with no review and no real test")
+    commands.add_parser("close-feature", help="close a feature whose tasks are all done, with no pull request"
+                        ).add_argument("feature")
     commands.add_parser("next", help="list the tasks to work on").add_argument("feature")
     for author, who in (("review", "the reviewer"), ("user", "the user (the real tester)")):
         note = commands.add_parser(f"{author}-comment", help=f"keep why {who} rejected a task")
@@ -708,6 +720,8 @@ def main(argv=None):
             result = update(args.root, args.feature, args.task, args.status, args.note)
         elif args.command == "close-task":
             result = close_task(args.root, args.feature, args.task, args.note)
+        elif args.command == "close-feature":
+            result = close_feature(args.root, args.feature)
         elif args.command == "next":
             result = next_tasks(args.root, args.feature)
         elif args.command == "pr":
