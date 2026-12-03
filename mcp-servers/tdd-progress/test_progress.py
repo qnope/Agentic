@@ -22,6 +22,7 @@ PASS, FAIL = (0, "all green"), (1, "test_lock ... FAILED")
 REVIEW = "APPROVED\n- test_rejects_empty_password"
 REAL_TEST = "PASSED\n- B1: ran the program with an empty password -> it printed 'password required'"
 NOTES = {"real-testing": REVIEW, "done": REAL_TEST}
+CLOSED = "The human partner tested it by hand: no review and no real test."
 ALONE = [TASKS[0], {**TASKS[1], "depends_on": ["T1"]}]  # One task at a time: each one is worked in the project root.
 
 
@@ -55,6 +56,11 @@ class Base(unittest.TestCase):
 
     def finish(self, task_id, **options):
         return self.move(task_id, "dev", "review", "real-testing", "done", **options)
+
+    def close(self, task_id, note=CLOSED, feature="login", tests=PASS):
+        """Close a task directly. Return (the result, the mock of the test command)."""
+        with patch.object(progress, "run_tests", return_value=tests) as run:
+            return progress.close_task(self.root, feature, task_id, note), run
 
     def stored(self, feature="login"):
         return json.loads((self.specs / feature / "progress.json").read_text())
@@ -302,6 +308,68 @@ class HistoryTest(Base):
         self.assertRegex(progress._now(), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
 
+class CloseTaskTest(Base):
+    def test_moves_a_task_to_done_from_every_status_with_no_agent_output(self):
+        self.create(tasks=[{"id": f"T{number}", "title": f"Task {number}"} for number in range(1, 5)])
+        self.move("T2", "dev")
+        self.move("T3", "dev", "review")
+        self.move("T4", "dev", "review", "real-testing")
+        for task_id, status in (("T1", "new"), ("T2", "dev"), ("T3", "review"), ("T4", "real-testing")):
+            self.assertEqual(progress.status(self.root, "login")["tasks"][task_id], status)
+            result, run = self.close(task_id)
+            self.assertEqual((result["id"], result["status"], result["commit"]), (task_id, "done", ""))
+            run.assert_called_once_with("run-tests", self.root)
+        self.assertEqual([task["status"] for task in self.stored()["tasks"]], ["done"] * 4)
+        self.assertTrue(progress.next_tasks(self.root, "login")["finished"])
+
+    def test_keeps_the_note_and_the_time_and_no_output_of_an_agent(self):
+        self.create()
+        with patch.object(progress, "_now", side_effect=T1_TIMES[:2]):
+            self.move("T1", "dev")
+            result, _ = self.close("T1", note=f"  {CLOSED}  ")
+        task = self.stored()["tasks"][0]
+        self.assertEqual((result["closed"], task["closed"]), (CLOSED, CLOSED))
+        self.assertEqual(task["history"], [{"status": "dev", "time": T1_TIMES[0]},
+                                           {"status": "done", "time": T1_TIMES[1]}])
+        self.assertEqual({"review", "real_testing"} & task.keys(), set())
+
+    def test_needs_a_note(self):
+        self.create()
+        self.move("T1", "dev")
+        for note in ("", " \n"):
+            self.refused("needs a note", self.close, "T1", note=note)
+        task = self.stored()["tasks"][0]
+        self.assertEqual((task["status"], "closed" in task), ("dev", False))
+
+    def test_refuses_while_the_tests_fail(self):
+        self.create()
+        self.move("T1", "dev")
+        self.refused("test_lock ... FAILED", self.close, "T1", tests=FAIL)
+        task = self.stored()["tasks"][0]
+        self.assertEqual((task["status"], "closed" in task, len(task["history"])), ("dev", False, 1))
+
+    def test_refuses_a_new_task_while_a_dependency_is_not_done(self):
+        self.create()
+        self.refused("not done: T1, T2", self.close, "T3")
+        self.assertEqual(self.stored()["tasks"][2]["status"], "new")
+        self.close("T1")
+        self.close("T2")
+        self.assertEqual([task["id"] for task in progress.next_tasks(self.root, "login")["ready"]], ["T3"])
+        self.assertEqual(self.close("T3")[0]["status"], "done")
+
+    def test_refuses_a_done_task_an_unknown_task_and_a_closed_feature(self):
+        self.refused("no progress file", self.close, "T1")
+        self.create(tasks=ALONE)
+        self.refused("unknown task 'T9'", self.close, "T9")
+        self.finish("T1")
+        self.refused("task 'T1' is already done", self.close, "T1")
+        data = self.stored()
+        data["status"] = "closed"
+        (self.specs / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
+        self.refused("feature 'login' is closed", self.close, "T2")
+        self.assertEqual(self.stored()["tasks"][1]["status"], "new")
+
+
 class CommentTest(Base):
     def comment(self, task_id, author, text, time=T1_TIMES[0]):
         with patch.object(progress, "_now", return_value=time):
@@ -371,10 +439,10 @@ class SummaryTest(Base):
                          {"feature": "login", "status": "open", "finished": True, "seconds": 3300})
         self.assertEqual(result["tasks"], [
             {"id": "T1", "title": "Reject an empty password", "status": "done", "attempts": 2, "rejections": 1,
-             "seconds": 1800, "seconds_by_status": {"dev": 1080, "review": 420, "real-testing": 300},
+             "seconds": 1800, "seconds_by_status": {"dev": 1080, "review": 420, "real-testing": 300}, "closed": "",
              "review_comments": [{"time": T1_TIMES[2], "comment": REJECTED}], "user_comments": []},
             {"id": "T2", "title": "Hash the password", "status": "done", "attempts": 2, "rejections": 1,
-             "seconds": 1500, "seconds_by_status": {"dev": 930, "review": 150, "real-testing": 420},
+             "seconds": 1500, "seconds_by_status": {"dev": 930, "review": 150, "real-testing": 420}, "closed": "",
              "review_comments": [], "user_comments": [{"time": T2_TIMES[3], "comment": FAILED}]},
         ])
         self.assertEqual(result["table"].splitlines(), [
@@ -413,6 +481,19 @@ class SummaryTest(Base):
         self.assertEqual(rows[2:4], ["| T1 | Reject an empty password | 1 | 2h 00m | 1h 30m | 45s | 29m 10s |",
                                      "| T2 | Hash the password | 0 | unknown | unknown | unknown | unknown |"])
 
+    def test_a_task_closed_directly_gives_its_note_and_counts_only_the_runs_of_the_developer(self):
+        self.create(tasks=ALONE)
+        with patch.object(progress, "_now", side_effect=T1_TIMES[:3]):
+            self.close("T1")
+            self.move("T2", "dev")
+            self.close("T2")
+        tasks = progress.summary(self.root, "login")["tasks"]
+        self.assertEqual([(t["closed"], t["attempts"], t["seconds"], t["seconds_by_status"]) for t in tasks], [
+            (CLOSED, 0, None, None), (CLOSED, 1, 120, {"dev": 120, "review": 0, "real-testing": 0})])
+        self.assertEqual(progress.summary(self.root, "login")["table"].splitlines()[2:4], [
+            "| T1 | Reject an empty password | 0 | unknown | unknown | unknown | unknown |",
+            "| T2 | Hash the password | 1 | 2m 00s | 2m 00s | 0s | 0s |"])
+
 
 class BranchTest(GitBase):
     def branch(self):
@@ -447,6 +528,13 @@ class BranchTest(GitBase):
         self.create()
         self.refused("feature/login", self.move, "T1", "dev")
         self.assertEqual((self.branch(), self.stored()["tasks"][0]["status"]), ("main", "new"))
+
+    def test_a_new_task_closed_directly_on_the_default_branch_starts_the_feature_branch(self):
+        self.create(tasks=ALONE)
+        (self.root / "password.py").write_text("def check(): ...\n")
+        self.close("T1")
+        self.assertEqual((self.branch(), self.subjects()[0]), ("feature/login", "login T1: Reject an empty password"))
+        self.assertEqual(self.subjects("main"), ["initial"])
 
 
 class CommitTest(GitBase):
@@ -495,6 +583,21 @@ class CommitTest(GitBase):
         self.create()
         self.assertEqual(self.finish("T1")[0]["commit"], "")
         self.assertEqual((self.subjects(), git(self.root, "symbolic-ref", "--short", "HEAD")), (["initial"], "main"))
+
+    def test_a_direct_close_commits_the_work_of_the_task_as_done_does(self):
+        self.create(tasks=ALONE)
+        self.move("T1", "dev")
+        (self.root / "password.py").write_text("def check(): ...\n")
+        result, _ = self.close("T1")
+        self.assertEqual(self.subjects(), ["login T1: Reject an empty password", "initial"])
+        self.assertEqual(result["commit"], git(self.root, "rev-parse", "--short", "HEAD"))
+        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "password.py")
+        self.refuse_every_commit()
+        self.move("T2", "dev")
+        (self.root / "hash.py").write_text("def hash(): ...\n")
+        self.refused("lint failed", self.close, "T2")
+        task = self.stored()["tasks"][1]
+        self.assertEqual((task["status"], "closed" in task), ("dev", False))
 
 
 class BuildFolderTest(GitBase):
@@ -727,6 +830,44 @@ class WorktreeTest(GitBase):
         self.move("T1", "dev", "review", "real-testing")
         self.refused("holds no change", self.move, "T1", "done")
         self.assertEqual(self.stored()["tasks"][0]["status"], "real-testing")
+
+    def test_a_direct_close_merges_the_worktree_in_the_one_commit_of_the_task(self):
+        first = self.develop("T1", "one.txt", "1\n")
+        self.develop("T2", "two.txt", "2\n")
+        result, run = self.close("T1")
+        self.assertEqual([call.args[1] for call in run.call_args_list], [first, self.root])
+        self.assertEqual((result["status"], "worktree" in result, first.exists()), ("done", False, False))
+        self.assertEqual(result["commit"], git(self.root, "rev-parse", "--short", "HEAD"))
+        self.assertEqual(self.subjects()[:2], ["login T1: Reject an empty password", "base"])
+        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "one.txt")
+        self.assertEqual((self.stored()["tasks"][0]["closed"], git(self.root, "branch", "--list", "tdd/login/T1")),
+                         (CLOSED, ""))
+
+    def test_a_direct_close_sends_a_merge_conflict_back_to_dev_as_done_does(self):
+        self.develop("T1", "app.txt", "one\n")
+        tree = self.develop("T2", "app.txt", "two\n")
+        self.close("T1")
+        head = git(self.root, "rev-parse", "HEAD")
+        result, run = self.close("T2")
+        self.assertEqual((result["status"], result["rejections"]), ("dev", 1))
+        self.assertIn("app.txt: merge conflict", result["note"])
+        self.assertNotIn("closed", self.stored()["tasks"][1])
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), head)
+        run.assert_not_called()
+        subprocess.run(["git", "merge", head], cwd=tree, capture_output=True)
+        (tree / "app.txt").write_text("one and two\n")
+        self.assertEqual(self.close("T2")[0]["status"], "done")
+        self.assertEqual((self.root / "app.txt").read_text(), "one and two\n")
+
+    def test_a_direct_close_takes_a_worktree_that_holds_no_change_and_makes_no_commit(self):
+        tree = self.root / self.move("T1", "dev")[0]["worktree"]
+        self.move("T2", "dev")
+        head = git(self.root, "rev-parse", "HEAD")
+        result, _ = self.close("T1")
+        self.assertEqual((result["status"], result["commit"], tree.exists()), ("done", "", False))
+        self.assertEqual((git(self.root, "rev-parse", "HEAD"), self.subjects()[0]), (head, "base"))
+        self.assertEqual(git(self.root, "branch", "--list", "tdd/login/T1"), "")
+        self.assertNotIn("worktree", self.stored()["tasks"][0])
 
     def test_refuses_to_run_from_inside_a_worktree(self):
         tree = self.develop("T1", "one.txt", "1\n")
@@ -1024,6 +1165,16 @@ class CommandLineTest(Base):
                          (0, REJECTED, FAILED))
         code, _, err = self.run_cli("user-comment", "login", "T1", " ")
         self.assertEqual((code, err), (1, "ERROR: a comment cannot be empty\n"))
+
+    def test_close_task(self):
+        self.run_cli("create", "login", "--test-command", "true", stdin=json.dumps(TASKS[:1]))
+        self.run_cli("update", "login", "T1", "dev")
+        code, _, err = self.run_cli("close-task", "login", "T1", " ")
+        self.assertEqual((code, err.startswith("ERROR: a task closed directly needs a note")), (1, True))
+        code, out, _ = self.run_cli("close-task", "login", "T1", CLOSED)
+        self.assertEqual((code, json.loads(out)["status"], json.loads(out)["closed"]), (0, "done", CLOSED))
+        code, _, err = self.run_cli("close-task", "login", "T1", CLOSED)
+        self.assertEqual((code, err), (1, "ERROR: task 'T1' is already done\n"))
 
     def test_error_goes_to_stderr_with_exit_code_1(self):
         code, out, err = self.run_cli("update", "login", "T1", "dev")

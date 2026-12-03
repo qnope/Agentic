@@ -5,7 +5,8 @@ One feature = one folder `~/specs/<project>/<feature>/` holding `spec.md`, `task
 `<project>` is the name of the folder of the project root: `~/specs` holds the features of every project, and no file
 of a feature is in the project.
 A task goes new -> dev -> review -> real-testing -> done. A review or a real test can send it back to dev,
-with no limit. Each move keeps its time. Why the reviewer and the user (the real tester) rejected a task is kept
+with no limit. `close_task` moves a task to done directly, whatever its status, with a note that says why.
+Each move keeps its time. Why the reviewer and the user (the real tester) rejected a task is kept
 in the lists `review_comments` and `user_comments`. `summary` gives the attempts, the time and the comments of each task.
 In a git repository, a feature gets its own branch, each done task is one commit, and `pr` opens the pull request:
 its text shows the spec and the summary.
@@ -299,10 +300,11 @@ def _add_worktree(root, feature, task):
     return ""
 
 
-def _merge_worktree(root, data, task):
+def _merge_worktree(root, data, task, empty=False):
     """Bring the work of the task from its worktree to the root, as one commit. The root changes only at the end.
 
     Return '' when the root holds the work, or the merge conflict that the developer has to resolve.
+    `empty` accepts a worktree that holds no change: the root then gets no commit.
     """
     tree, stays = Path(root) / task["worktree"], f"task '{task['id']}' stays in {task['status']}: "
     message = _subject(data["feature"], task)
@@ -322,7 +324,7 @@ def _merge_worktree(root, data, task):
                 f"{task['worktree']}, run `git merge {head}`, keep the work of both sides and make the tests pass")
     content = _must(tree, "rev-parse", "HEAD^{tree}")
     if content == _must(root, "rev-parse", "HEAD^{tree}"):
-        if _must(root, "log", "-1", "--format=%s") == message:
+        if empty or _must(root, "log", "-1", "--format=%s") == message:
             return ""  # An earlier call merged it, then the tests failed in the root.
         raise ProgressError(f"{stays}its worktree {task['worktree']} holds no change: develop the task in it")
     code, output = run_tests(data["test_command"], tree)
@@ -400,6 +402,42 @@ def next_tasks(root, feature):
     return result
 
 
+def _start(root, data, task):
+    """Refuse to start a task while a dependency is not done, then put the project on the branch of the feature."""
+    blockers = _unfinished_dependencies(data, task)
+    if blockers:
+        raise ProgressError(f"task '{task['id']}' depends on tasks that are not done: {', '.join(blockers)}")
+    _start_branch(root, data["feature"])
+
+
+def _finish(root, data, task, field, note, direct=False):
+    """Make a task done: merge its worktree, run the tests, keep the note in `field`, commit. Return the task.
+
+    On a merge conflict the task is not done: it goes back to dev. `direct` is the direct close of a task: a
+    worktree that holds no change is accepted.
+    """
+    feature = data["feature"]
+    conflict = _merge_worktree(root, data, task, empty=direct) if "worktree" in task else ""
+    if conflict:  # The merge rejects the task, as a review does: what the developer changes is checked again.
+        task["note"], task["rejections"] = conflict, task["rejections"] + 1
+        _move(task, "dev")
+        _save(root, data)
+        return _view(root, feature, task)
+    code, output = run_tests(data["test_command"], Path(root))
+    if code != 0:
+        raise ProgressError(f"task '{task['id']}' stays in {task['status']}: the test command failed "
+                            f"(exit {code}): {data['test_command']}\n{output[-2000:]}")
+    task[field] = note.strip()
+    _move(task, "done")
+    merged = task.pop("worktree", None)
+    # The merge of a worktree made the commit of the task: the rest goes in it.
+    amend = bool(merged) and _must(root, "log", "-1", "--format=%s") == _subject(feature, task)
+    result = {**_view(root, feature, task), "commit": _record(root, data, _subject(feature, task), amend)}
+    if merged:
+        _remove_worktree(root, feature, task, merged)
+    return result
+
+
 @_exclusive
 def update(root, feature, task_id, status, note=""):
     """Move one task to its next status. Refuse any move the rules do not allow."""
@@ -413,10 +451,7 @@ def update(root, feature, task_id, status, note=""):
         allowed = ", ".join(NEXT[task["status"]]) or "none"
         raise ProgressError(f"task '{task_id}' is '{task['status']}', it cannot become '{status}' (allowed: {allowed})")
     if task["status"] == "new":
-        blockers = _unfinished_dependencies(data, task)
-        if blockers:
-            raise ProgressError(f"task '{task_id}' depends on tasks that are not done: {', '.join(blockers)}")
-        _start_branch(root, feature)
+        _start(root, data, task)
         _ignore_build_folders(root)
         no_worktree = _add_worktree(root, feature, task) if _has_company(data, task) else ""
         if no_worktree and any("worktree" in other for other in data["tasks"]):
@@ -428,16 +463,7 @@ def update(root, feature, task_id, status, note=""):
             raise ProgressError(f"task '{task_id}' stays in {task['status']}: '{status}' needs the output of "
                                 f"the {task['status']} agent as note, and its first line is {word}")
         if status == "done":
-            conflict = _merge_worktree(root, data, task) if "worktree" in task else ""
-            if conflict:  # The merge rejects the task, as a review does: what the developer changes is checked again.
-                task["note"], task["rejections"] = conflict, task["rejections"] + 1
-                _move(task, "dev")
-                _save(root, data)
-                return _view(root, feature, task)
-            code, output = run_tests(data["test_command"], Path(root))
-            if code != 0:
-                raise ProgressError(f"task '{task_id}' stays in {task['status']}: the test command failed "
-                                    f"(exit {code}): {data['test_command']}\n{output[-2000:]}")
+            return _finish(root, data, task, field, note)
         task[field] = note.strip()
     elif status == "dev":
         if not note.strip():
@@ -445,15 +471,28 @@ def update(root, feature, task_id, status, note=""):
         task["rejections"] += 1
         task["note"] = note.strip()
     _move(task, status)
-    merged = task.pop("worktree", None) if status == "done" else None
+    _save(root, data)
     result = _view(root, feature, task)
-    if status == "done":  # The merge of a worktree made the commit of the task: the rest goes in it.
-        result["commit"] = _record(root, data, _subject(feature, task), amend=bool(merged))
-    else:
-        _save(root, data)
-    if merged:
-        _remove_worktree(root, feature, task, merged)
     return {**result, "no_worktree": no_worktree} if no_worktree else result
+
+
+@_exclusive
+def close_task(root, feature, task_id, note):
+    """Move one task to done directly, whatever its status: it needs no output of the reviewer or the real tester.
+
+    The note says why. The rest is the move to done: the tests run, and the work of the task is one commit.
+    """
+    data = _load(root, feature)
+    task = _task(data, task_id)
+    if data["status"] == "closed":
+        raise ProgressError(f"feature '{feature}' is closed")
+    if task["status"] == "done":
+        raise ProgressError(f"task '{task_id}' is already done")
+    if not isinstance(note, str) or not note.strip():
+        raise ProgressError("a task closed directly needs a note: why it is done with no review and no real test")
+    if task["status"] == "new":
+        _start(root, data, task)
+    return _finish(root, data, task, "closed", note, direct=True)
 
 
 @_exclusive
@@ -510,9 +549,11 @@ def summary(root, feature):
     tasks, rows = [], []
     for task in data["tasks"]:
         seconds, by_status = _times(task)
-        attempts = 0 if task["status"] == "new" else task["rejections"] + 1
+        closed_new = [entry["status"] for entry in task.get("history", [])] == ["done"]  # Closed before it started.
+        attempts = 0 if task["status"] == "new" or closed_new else task["rejections"] + 1
         tasks.append({"id": task["id"], "title": task["title"], "status": task["status"], "attempts": attempts,
                       "rejections": task["rejections"], "seconds": seconds, "seconds_by_status": by_status,
+                      "closed": task.get("closed", ""),
                       **{key: [{"time": c["time"], "comment": c["comment"]} for c in data.get(key, [])
                                if c["task"] == task["id"]] for key in COMMENTS.values()}})
         cells = [task["id"], task["title"], str(attempts), _duration(seconds),
@@ -636,6 +677,10 @@ def main(argv=None):
     move.add_argument("task")
     move.add_argument("status", choices=list(NEXT))
     move.add_argument("--note", default="")
+    close = commands.add_parser("close-task", help="move one task to done directly, whatever its status")
+    close.add_argument("feature")
+    close.add_argument("task")
+    close.add_argument("note", help="why the task is done with no review and no real test")
     commands.add_parser("next", help="list the tasks to work on").add_argument("feature")
     for author, who in (("review", "the reviewer"), ("user", "the user (the real tester)")):
         note = commands.add_parser(f"{author}-comment", help=f"keep why {who} rejected a task")
@@ -661,6 +706,8 @@ def main(argv=None):
             result = create(args.root, args.feature, args.test_command, json.loads(text))
         elif args.command == "update":
             result = update(args.root, args.feature, args.task, args.status, args.note)
+        elif args.command == "close-task":
+            result = close_task(args.root, args.feature, args.task, args.note)
         elif args.command == "next":
             result = next_tasks(args.root, args.feature)
         elif args.command == "pr":
