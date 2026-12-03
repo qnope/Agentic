@@ -22,6 +22,8 @@ server = MCPServer("tdd-progress", log_level="WARNING", instructions=(
     "folder of the project root: the spec, the task files and the progress file are there, not in the project. "
     "A task goes new -> dev -> review -> real-testing -> done; "
     "a review or a real test can send it back to dev, with no limit. "
+    "progress_close_task moves a task to done directly, whatever its status: only when the human partner or a "
+    "skill asks for it. "
     "Each rejection is also kept as a comment: progress_review_comment for the reviewer, "
     "progress_user_comment for the real tester. progress_summary gives the attempts, the time and the comments. "
     "Never edit progress.json by hand: use these tools. "
@@ -104,6 +106,27 @@ def progress_update(feature: str, task_id: str, status: Literal["dev", "review",
 
 
 @server.tool()
+def progress_close_task(feature: str, task_id: str, note: str) -> dict:
+    """Close one task directly: move it to done whatever its status, with no review and no real test.
+
+    Call it only when the human partner asks to close this task, or when a skill says to call it.
+    Never call it to go faster, nor because a task was rejected many times.
+    The task is new, dev, review or real-testing. note is required: why the task is done with no
+    output of the reviewer and of the real tester. It is kept in the field closed of the task.
+    The rest is the move to done of progress_update. For a new task, in a git repository on the
+    default branch, the tool first creates the branch feature/<feature>. The tool merges the
+    worktree of the task, if it has one, then removes it; a worktree that holds no change is
+    accepted. It runs the test command, refused while it fails. It commits every change of the
+    project with the message "<feature> <task id>: <title>". The result has commit: its short hash,
+    or "" when the project is not in git or nothing changed. On a merge conflict the task is not
+    done: the tool sends it back to dev, and the result has the status dev and the conflict as note.
+    Refused: an empty note, a task that is already done, a new task with a dependency that is not
+    done, an unknown task, a closed feature.
+    """
+    return call(progress.close_task, feature, task_id, note)
+
+
+@server.tool()
 def progress_review_comment(feature: str, task_id: str, comment: str) -> dict:
     """Keep why the reviewer rejected a task: comment is the reviewer output (REJECTED and its remarks).
 
@@ -130,12 +153,13 @@ def progress_user_comment(feature: str, task_id: str, comment: str) -> dict:
 def progress_summary(feature: str) -> dict:
     """Give, for each task of a feature: attempts, time and why it was rejected.
 
-    attempts: the runs of the developer (1 + rejections; 0 for a task not started). seconds: from
-    the start of the task to done; seconds_by_status: the time in dev, review and real-testing; both
-    null when the task is not done or its history misses a move. review_comments and user_comments:
-    why the reviewer and the real tester rejected it, oldest first. table: the same numbers as a
-    Markdown table, and the total time of the feature. Copy table as it is. folder: the full path
-    of the folder of the feature, where summary.md goes.
+    attempts: the runs of the developer (1 + rejections; 0 for a task that the developer never
+    got). seconds: from the start of the task to done; seconds_by_status: the time in dev, review
+    and real-testing; both null when the task is not done or its history misses a move.
+    review_comments and user_comments: why the reviewer and the real tester rejected it, oldest
+    first. closed: the note of the task when progress_close_task closed it directly, else "".
+    table: the same numbers as a Markdown table, and the total time of the feature. Copy table as
+    it is. folder: the full path of the folder of the feature, where summary.md goes.
     """
     return call(progress.summary, feature)
 
