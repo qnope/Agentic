@@ -975,7 +975,8 @@ class WorktreeTest(GitBase):
         self.assertEqual(self.subjects()[:2], ["login T1: Reject an empty password", "base"])
 
     def test_done_can_be_asked_again_after_another_task_was_merged_on_top_of_the_failed_one(self):
-        self.create(tasks=[{"id": "T4", "title": "Reject an empty password"}, {"id": "T8", "title": "Hash the password"}])
+        self.create(tasks=[{"id": "T4", "title": "Reject an empty password"},
+                           {"id": "T8", "title": "Hash the password"}])
         tree = self.develop("T4", "four.txt", "4\n")
         self.develop("T8", "eight.txt", "8\n")
         merged = self.merge_then_fail("T4")
