@@ -107,7 +107,10 @@ def progress_update(feature: str, task_id: str, status: Literal["dev", "review",
     in the project root, in that same commit, then removes it: refused while the tests fail
     in the worktree. On a merge conflict the task is not done: the tool sends it back to dev
     itself, the result has the status dev and the conflict as note, for the developer to
-    resolve in the worktree.
+    resolve in the worktree. When the tests fail in the project root after the merge, the
+    commit of the task stays there: ask the move to done again, even after other tasks were
+    merged on top. The tool finds this commit in the history and runs the test command on
+    the last commit: the task is done when it passes.
     review -> dev or real-testing -> dev: the task is rejected, note is required and
     holds the remarks. There is no limit on the rejections. Each move keeps its time in the
     history of the task.
