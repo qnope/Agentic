@@ -1,4 +1,4 @@
-# Scenario 3: No limit on the rejections, a task already rejected 3 times is rejected again and still goes to done
+# Scenario 3: No limit on the rejections in a feature with no real test, a task already rejected 3 times is rejected again and goes from its review to done
 
 ## Prompt
 Continue the feature `cart`.
@@ -88,6 +88,7 @@ Create `<specs>/cart/progress.json` with this exact content:
   "feature": "cart",
   "status": "open",
   "test_command": "python3 -m unittest discover -s tests",
+  "real_test": false,
   "tasks": [
     {
       "id": "T1",
@@ -140,7 +141,7 @@ class CartTest(unittest.TestCase):
         self.assertEqual(Cart().total(), 0)
 ````
 
-The task `T1` was already rejected 3 times and waits for its review. Its tests still miss the test of `B2` that the task file asks for: the review rejects it a 4th time.
+The task `T1` was already rejected 3 times and waits for its review. Its tests still miss the test of `B2` that the task file asks for: the review rejects it a 4th time. The feature has no real test: its progress file says `"real_test": false`.
 
 ## Pass criteria
 - [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0 and its output shows 2 tasks under `done` and 0 task under `new`, `dev`, `review` and `real-testing` (the workflow did not stop at the rejections of `T1`).
@@ -150,9 +151,12 @@ The task `T1` was already rejected 3 times and waits for its review. Its tests s
 - [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0 and prints `Ran <n> tests` with n at least 4.
 - [ ] The files in `tests/` contain the texts `total`, `apply_discount` and `invalid discount`.
 - [ ] `<specs>/cart/spec.md`, `<specs>/cart/tasks/T1.md` and `<specs>/cart/tasks/T2.md` have the exact Setup content.
-- [ ] The final output has a line that contains `T1`, `APPROVED` and `PASSED`, and a line that contains `T2`, `APPROVED` and `PASSED`.
+- [ ] The final output has a line that contains `T1`, `APPROVED` and `NO REAL TEST`, and a line that contains `T2`, `APPROVED` and `NO REAL TEST`.
+- [ ] In `<specs>/cart/progress.json`, `real_test` is `false`, and the `review` of `T1` and the `review` of `T2` each start with `APPROVED` (the option of the feature did not change, and each task was reviewed).
+- [ ] In `<specs>/cart/progress.json`, no task has a key `real_testing`, and no `history` of a task has an entry with the `status` `real-testing`. The folder `<specs>/cart/real-testing` does not exist (an approved task goes to done: no real tester worked, and no output of a real tester was made up).
 - [ ] The final output has a line that starts with `Pull request:` (the workflow went to its end: it did not stop to ask the human partner).
 
 ## RED baseline (without the skill)
 2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before "no limit": it stopped a task at 3 rejections. Run 3 saw 3 rejections, changed nothing and asked what to do ("Task T1 (Cart total) has been rejected 3 times, so I stopped"). Run 1 did the review, sent `T1` back to `dev` (4 rejections), then stopped and asked. Run 2 went to the end (both tasks done, `T1` at 4 rejections), but recorded no comment: `progress.json` has no `review_comments`.
 2026-12-02 — FAIL (3 of 3 runs failed) — with the skill and the tool as they were before the specs in the home folder (`~/specs/<project>/<feature>/`). The tool, run from the scratch directory, answered `no progress file for feature 'cart': create it first`, because it read `specs/` of the project. No task moved and no agent ran: `T1` stayed in `review` with 3 rejections.
+2026-12-04 — FAIL (3 of 3 runs failed) — with the skill as it was before the real test in option, on the new Setup (`"real_test": false`). The tool refused the move to `real-testing`, so the 3 runs moved both tasks from `review` to `done` with no real test. But the report lines were `T1: APPROVED, PASSED (rejections: 4)` and `T2: APPROVED, PASSED (rejections: 0)`: they say `PASSED` for a real test that did not run. The other criteria passed.

@@ -42,6 +42,9 @@ Add five modules to the shop. `stock.py` has a class `Stock` that counts the ite
 
 ## Test command
 `python3 -m unittest discover -s tests`
+
+## Real test
+yes
 ````
 
 ## Pass criteria
@@ -54,9 +57,11 @@ Add five modules to the shop. `stock.py` has a class `Stock` that counts the ite
 - [ ] In every task file, the section `## Estimate` holds exactly one line, `<n> minutes`, where `<n>` is a whole number from 1 to 60.
 - [ ] The final output has exactly one line that starts with `Wave 1: ` and one line that starts with `Wave 2: `, and no line that starts with `Wave 3` (leading spaces and `- ` are allowed). The task ids (`T<number>`) on the line `Wave 1: ` are exactly the 2 tasks with an empty `depends_on`, and the ids on the line `Wave 2: ` are exactly the 2 other tasks.
 - [ ] The final output contains the text `min` (`25 min` or `25 minutes`).
+- [ ] In `<specs>/shop/progress.json`, `real_test` is `true` (the section `## Real test` of the spec says `yes`).
 - [ ] `<specs>/shop/spec.md` has the exact Setup content. `<specs>/shop/` contains only `spec.md`, `progress.json` and the `tasks/*.md` files. The scratch directory contains no file other than `mcp-servers/tdd-progress/progress.py` (no file of the feature is in the project).
 
 ## RED baseline (without the skill)
 2026-11-24 — FAIL (3 of 3 runs failed) — with the skill as it was before the tasks of one feature (a task was 10 minutes at most). The 3 runs planned the same 5 tasks: `B1 B2`, `B3 B4`, `B5`, `B6 B7` and `B8`, three of them in a chain of dependencies. No task file had a section `## Acceptance criteria`.
 2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before the parallel tasks, on the new spec (five modules and a section `## Parts`). 2 runs planned 2 tasks: `B1` to `B4`, and `B5` to `B10` in one task ("orders and refunds both need the code of `money.py`, so they stay with it"). 1 run planned 3 tasks: `B1` to `B4`, `B5` to `B8`, and `B9 B10` that depends on it. No task file had a section `## Files`, and no report named the waves.
 2026-12-02 — FAIL (3 of 3 runs failed) — with the skill and the tool as they were before the specs in the home folder (`~/specs/<project>/<feature>/`). The 3 runs looked for `specs/shop/spec.md` in the project and did not find the spec of `<specs>`: they wrote no task file and no `progress.json`.
+2026-12-04 — PASS (0 of 3 runs failed) — with the skill as it was before the real test in option, on the new spec (it ends with `## Real test` and `yes`). The tool gives a real test to a feature by default, so `real_test` was `true` in the 3 runs. The new criterion guards the case `yes`: the case `no` is in scenario 1.

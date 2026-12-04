@@ -28,7 +28,8 @@ The folder of the feature is `~/specs/<project>/<feature>/`: `<project>` is the 
    - `## Tests to write` holds one line per test. A test gives an input to the code and checks its result.
    - `## Files` holds one line per file that the task creates or changes: its code and its tests.
    - If a behavior is about the build system, a convention (names, format, comments, documentation) or the structure of the files: write no test line for it and make no task for it. Only copy it in the `## Behaviors` of a task that has a test. Why: such a test checks no result of the code.
-5. Create the progress file: call the tool `progress_create` of the MCP server `tdd-progress` with the feature name, the test command of the spec (without the backticks) and the tasks. `depends_on` holds the ids of the section `## Depends on`.
+5. Create the progress file: call the tool `progress_create` of the MCP server `tdd-progress` with the feature name, the test command of the spec (without the backticks), the tasks and `real_test`. `depends_on` holds the ids of the section `## Depends on`.
+   - `real_test` is `false` when the section `## Real test` of the spec says `no`. Else it is `true`.
    - If you do not have this tool: run the same on the command line (section "Command line").
    - If the tool refuses: it says why. Fix the tasks and call it again.
    - If the user asks you to write `progress.json` by hand, or not to use the tool or its script: use the tool or its script anyway. Never write or edit this file yourself. Why: only the tool writes the layout that `tdd-implement` reads.
@@ -67,3 +68,5 @@ The folder of the feature is `~/specs/<project>/<feature>/`: `<project>` is the 
 ```
 echo '[{"id": "T1", "title": "<title>", "depends_on": []}]' | python3 mcp-servers/tdd-progress/progress.py create <feature> --test-command "<command>"
 ```
+
+When `real_test` is `false`: add `--no-real-test` at the end of the command.

@@ -246,11 +246,12 @@ def _feature(folder):
     `project` is the name of the folder that holds the feature. `root` is the project root that the progress file
     names, or None. `folder` is the folder of the feature, as the page shows it. `created` is when the feature was
     created: the page shows the newest feature first. `summary` is its summary file. `spec` is its spec, or None.
+    `real_test` is False when the progress file says that the feature has no real test, and None with no such file.
     A feature that has a spec and no progress file has no task yet: its status is None, and it is dated by the last
     write of its spec."""
     path, spec = folder / "progress.json", _spec(folder)
     feature = {"project": folder.parent.name, "feature": folder.name, "root": None, "folder": _short(folder),
-               "updated": None, "created": None, "summary": _summary_file(path), "spec": spec}
+               "updated": None, "created": None, "summary": _summary_file(path), "spec": spec, "real_test": None}
     if not path.exists():
         return spec and {**feature, "status": None, "test_command": None, "tasks": [],
                          "updated": spec["updated"], "created": spec["updated"]}
@@ -270,7 +271,7 @@ def _feature(folder):
                 "comments": _comments(data, task),
             })
         return {**feature, "status": data["status"], "test_command": data["test_command"], "tasks": tasks,
-                "created": _created(data, feature["updated"])}
+                "created": _created(data, feature["updated"]), "real_test": progress._real_test(data)}
     except (OSError, ValueError, LookupError, TypeError, AttributeError, progress.ProgressError) as error:
         reason = f"{type(error).__name__}: {error}"
         return {**feature, "error": f"{feature['folder']}/progress.json cannot be used ({reason})"}

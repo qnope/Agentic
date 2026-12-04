@@ -5,7 +5,8 @@ One feature = one folder `~/specs/<project>/<feature>/` holding `spec.md`, `task
 `<project>` is the name of the folder of the project root: `~/specs` holds the features of every project, and no file
 of a feature is in the project.
 A task goes new -> dev -> review -> real-testing -> done. A review or a real test can send it back to dev,
-with no limit. `close_task` moves a task to done directly, whatever its status, with a note that says why.
+with no limit. The real test is an option of the feature: with `real_test` false, a task goes review -> done.
+`close_task` moves a task to done directly, whatever its status, with a note that says why.
 `close_feature` closes a feature whose tasks are all done, with no pull request.
 Each move keeps its time. Why the reviewer and the user (the real tester) rejected a task is kept
 in the lists `review_comments` and `user_comments`. `summary` gives the attempts, the time and the comments of each task.
@@ -32,8 +33,10 @@ except ImportError:  # Windows: updates made at the same time are not protected.
 
 NEXT = {"new": ("dev",), "dev": ("review",), "review": ("real-testing", "dev"),
         "real-testing": ("done", "dev"), "done": ()}
+# A feature with no real test: an approved task is done.
+NO_REAL_TEST = {**NEXT, "review": ("done", "dev")}
 # A forward move out of a checking status needs the output of its agent: (first line, field that keeps it).
-PROOF = {"real-testing": ("APPROVED", "review"), "done": ("PASSED", "real_testing")}
+PROOF = {"review": ("APPROVED", "review"), "real-testing": ("PASSED", "real_testing")}
 # Who rejected a task -> the list of the progress file that keeps why.
 COMMENTS = {"review": "review_comments", "user": "user_comments"}
 # The first line of the output of the agent when it rejects the task.
@@ -126,6 +129,11 @@ def _task(data, task_id):
         if task["id"] == task_id:
             return task
     raise ProgressError(f"unknown task '{task_id}' in feature '{data['feature']}'")
+
+
+def _real_test(data):
+    """True when the tasks of the feature get a real test. A file written before this option has one."""
+    return data.get("real_test") is not False
 
 
 def _unfinished_dependencies(data, task):
@@ -345,11 +353,15 @@ def _remove_worktree(root, feature, task, path):
             folder.rmdir()
 
 
-def create(root, feature, test_command, tasks):
-    """Write `~/specs/<project>/<feature>/progress.json` with every task in status new."""
+def create(root, feature, test_command, tasks, real_test=True):
+    """Write `~/specs/<project>/<feature>/progress.json` with every task in status new.
+
+    `real_test` false makes a feature with no real test: its tasks go from review to done."""
     old = _stored(root, feature)
     if not isinstance(test_command, str) or not test_command.strip():
         raise ProgressError("the test command is empty")
+    if not isinstance(real_test, bool):
+        raise ProgressError("real_test is true or false")
     if not tasks:
         raise ProgressError("a feature needs at least one task")
     if old:
@@ -371,7 +383,7 @@ def create(root, feature, test_command, tasks):
             "depends_on": list(task.get("depends_on") or []), "status": "new", "rejections": 0, "note": "",
         })
     data = {"feature": feature, "root": "", "status": "open", "created": _now(), "test_command": test_command.strip(),
-            "tasks": entries, **{key: [] for key in COMMENTS.values()}}
+            "real_test": real_test, "tasks": entries, **{key: [] for key in COMMENTS.values()}}
     for entry in entries:
         for dependency in entry["depends_on"]:
             if dependency != entry["id"]:
@@ -390,7 +402,7 @@ def next_tasks(root, feature):
     """Say what to work on: `ready` lists the new tasks whose dependencies are all done."""
     data = _load(root, feature)
     result = {"feature": feature, "folder": str(_file(root, feature).parent), "test_command": data["test_command"],
-              "ready": [], "dev": [], "review": [], "real-testing": [], "waiting": []}
+              "real_test": _real_test(data), "ready": [], "dev": [], "review": [], "real-testing": [], "waiting": []}
     for task in data["tasks"]:
         if task["status"] == "new":
             if _unfinished_dependencies(data, task):
@@ -448,9 +460,11 @@ def update(root, feature, task_id, status, note=""):
         raise ProgressError(f"unknown status '{status}': use one of {', '.join(NEXT)}")
     if data["status"] == "closed":
         raise ProgressError(f"feature '{feature}' is closed")
-    if status not in NEXT[task["status"]]:
-        allowed = ", ".join(NEXT[task["status"]]) or "none"
-        raise ProgressError(f"task '{task_id}' is '{task['status']}', it cannot become '{status}' (allowed: {allowed})")
+    allowed = (NEXT if _real_test(data) else NO_REAL_TEST)[task["status"]]
+    if status not in allowed:
+        why = f": feature '{feature}' has no real test" if status == "real-testing" and not _real_test(data) else ""
+        raise ProgressError(f"task '{task_id}' is '{task['status']}', it cannot become '{status}' "
+                            f"(allowed: {', '.join(allowed) or 'none'}){why}")
     if task["status"] == "new":
         _start(root, data, task)
         _ignore_build_folders(root)
@@ -458,19 +472,19 @@ def update(root, feature, task_id, status, note=""):
         if no_worktree and any("worktree" in other for other in data["tasks"]):
             raise ProgressError(f"task '{task_id}' stays new: it gets no worktree ({no_worktree}), and it cannot "
                                 "share the project root with the tasks that run in their worktree")
-    elif status in PROOF:
-        word, field = PROOF[status]
+    elif status == "dev":
+        if not note.strip():
+            raise ProgressError("a task sent back to dev needs a note with the remarks")
+        task["rejections"] += 1
+        task["note"] = note.strip()
+    elif task["status"] in PROOF:
+        word, field = PROOF[task["status"]]
         if not note.strip().startswith(word):
             raise ProgressError(f"task '{task_id}' stays in {task['status']}: '{status}' needs the output of "
                                 f"the {task['status']} agent as note, and its first line is {word}")
         if status == "done":
             return _finish(root, data, task, field, note)
         task[field] = note.strip()
-    elif status == "dev":
-        if not note.strip():
-            raise ProgressError("a task sent back to dev needs a note with the remarks")
-        task["rejections"] += 1
-        task["note"] = note.strip()
     _move(task, status)
     _save(root, data)
     result = _view(root, feature, task)
@@ -494,6 +508,22 @@ def close_task(root, feature, task_id, note):
     if task["status"] == "new":
         _start(root, data, task)
     return _finish(root, data, task, "closed", note, direct=True)
+
+
+@_exclusive
+def set_real_test(root, feature, real_test):
+    """Turn the real test of an open feature on or off. It decides where a task goes after its review.
+
+    A task that is already in real-testing finishes its real test, and a done task stays done.
+    """
+    data = _load(root, feature)
+    if not isinstance(real_test, bool):
+        raise ProgressError("real_test is true or false")
+    if data["status"] == "closed":
+        raise ProgressError(f"feature '{feature}' is closed")
+    data["real_test"] = real_test
+    _save(root, data)
+    return {"feature": feature, "real_test": real_test}
 
 
 @_exclusive
@@ -548,6 +578,10 @@ def summary(root, feature):
     """Give, for each task, its attempts, its time and why the reviewer and the user rejected it."""
     data = _load(root, feature)
     tasks, rows = [], []
+    # A feature with no real test has no column of the real tester, unless a task had a real test before.
+    tested = _real_test(data) or any(entry["status"] == "real-testing" for task in data["tasks"]
+                                     for entry in task.get("history", []))
+    columns = {status: name for status, name in AGENT_STATUSES.items() if tested or status != "real-testing"}
     for task in data["tasks"]:
         seconds, by_status = _times(task)
         closed_new = [entry["status"] for entry in task.get("history", [])] == ["done"]  # Closed before it started.
@@ -558,15 +592,16 @@ def summary(root, feature):
                       **{key: [{"time": c["time"], "comment": c["comment"]} for c in data.get(key, [])
                                if c["task"] == task["id"]] for key in COMMENTS.values()}})
         cells = [task["id"], task["title"], str(attempts), _duration(seconds),
-                 *(_duration(by_status and by_status[name]) for name in AGENT_STATUSES)]
+                 *(_duration(by_status and by_status[name]) for name in columns)]
         rows.append("| " + " | ".join(cells) + " |")
     times = [entry["time"] for task in data["tasks"] for entry in task.get("history", [])]
     total = _seconds(min(times), max(times)) if all(task["seconds"] is not None for task in tasks) else None
-    head = ["| Task | Title | Attempts | Time | " + " | ".join(AGENT_STATUSES.values()) + " |",
-            "|---" * (4 + len(AGENT_STATUSES)) + "|"]
+    head = ["| Task | Title | Attempts | Time | " + " | ".join(columns.values()) + " |",
+            "|---" * (4 + len(columns)) + "|"]
     table = "\n".join(head + rows + ["", f"Total time: {_duration(total)}, from the first start to the last done."])
     return {"feature": feature, "folder": str(_file(root, feature).parent), "status": data["status"],
-            "finished": all(t["status"] == "done" for t in tasks), "seconds": total, "tasks": tasks, "table": table}
+            "real_test": _real_test(data), "finished": all(t["status"] == "done" for t in tasks), "seconds": total,
+            "tasks": tasks, "table": table}
 
 
 def status(root, feature=None):
@@ -577,7 +612,7 @@ def status(root, feature=None):
     data = _load(root, feature)
     counts = {name: sum(t["status"] == name for t in data["tasks"]) for name in NEXT}
     remaining = [t["id"] for t in data["tasks"] if t["status"] != "done"]
-    return {"feature": feature, "status": data["status"], "counts": counts,
+    return {"feature": feature, "status": data["status"], "real_test": _real_test(data), "counts": counts,
             "tasks": {t["id"]: t["status"] for t in data["tasks"]},
             "rejections": {t["id"]: t["rejections"] for t in data["tasks"]},
             "remaining": remaining, "finished": not remaining}
@@ -593,7 +628,8 @@ def dashboard(root, feature=None):
             for t in data["tasks"]]
         widths = [max(len(row[column]) for row in rows) for column in range(3)] + [0]
         done = sum(t["status"] == "done" for t in data["tasks"])
-        lines = [f"{name} ({data['status']}): {done} of {len(data['tasks'])} tasks done"]
+        option = "" if _real_test(data) else ", no real test"
+        lines = [f"{name} ({data['status']}{option}): {done} of {len(data['tasks'])} tasks done"]
         lines += ["  " + "  ".join(cell.ljust(width) for cell, width in zip(row, widths)) for row in rows]
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks) or f"No feature: {_project(root)} holds no progress.json."
@@ -682,6 +718,7 @@ def main(argv=None):
     add.add_argument("feature")
     add.add_argument("--test-command", required=True)
     add.add_argument("--tasks", default="-", help="JSON file with the task list (default: standard input)")
+    add.add_argument("--no-real-test", action="store_true", help="the tasks go from review to done: no real test")
     move = commands.add_parser("update", help="move one task to its next status")
     move.add_argument("feature")
     move.add_argument("task")
@@ -693,6 +730,9 @@ def main(argv=None):
     close.add_argument("note", help="why the task is done with no review and no real test")
     commands.add_parser("close-feature", help="close a feature whose tasks are all done, with no pull request"
                         ).add_argument("feature")
+    option = commands.add_parser("real-test", help="turn the real test of a feature on or off")
+    option.add_argument("feature")
+    option.add_argument("real_test", choices=["on", "off"])
     commands.add_parser("next", help="list the tasks to work on").add_argument("feature")
     for author, who in (("review", "the reviewer"), ("user", "the user (the real tester)")):
         note = commands.add_parser(f"{author}-comment", help=f"keep why {who} rejected a task")
@@ -715,13 +755,15 @@ def main(argv=None):
             return 1 if problems else 0
         if args.command == "create":
             text = sys.stdin.read() if args.tasks == "-" else Path(args.tasks).read_text()
-            result = create(args.root, args.feature, args.test_command, json.loads(text))
+            result = create(args.root, args.feature, args.test_command, json.loads(text), not args.no_real_test)
         elif args.command == "update":
             result = update(args.root, args.feature, args.task, args.status, args.note)
         elif args.command == "close-task":
             result = close_task(args.root, args.feature, args.task, args.note)
         elif args.command == "close-feature":
             result = close_feature(args.root, args.feature)
+        elif args.command == "real-test":
+            result = set_real_test(args.root, args.feature, args.real_test == "on")
         elif args.command == "next":
             result = next_tasks(args.root, args.feature)
         elif args.command == "pr":

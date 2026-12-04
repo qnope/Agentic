@@ -37,6 +37,7 @@ One feature is one folder in the home folder of the user, not in the project tha
   "status": "open",
   "created": "2026-12-01T09:50:00Z",
   "test_command": "cmake --build build && ctest --test-dir build",
+  "real_test": true,
   "tasks": [
     {"id": "T1", "title": "Reject an empty password", "file": "tasks/T1.md",
      "depends_on": [], "status": "done", "rejections": 1,
@@ -66,6 +67,11 @@ One feature is one folder in the home folder of the user, not in the project tha
 - `review -> dev` and `real-testing -> dev` need a note (the remarks). It is kept in the field `note` of the task and adds 1 to `rejections`. There is no limit: a task can be rejected any number of times.
 - `close-task` (the MCP tool `progress_close_task`) closes a task directly: it moves the task to `done` whatever its status, `new`, `dev`, `review` or `real-testing`. It needs no output of the reviewer and no output of the real tester. It needs a note: why the task is done with no review and no real test. The note is kept in the field `closed` of the task. The rest is the move `real-testing -> done`: it runs `test_command` from the project root, it is refused while the command fails, and `history` gets the move to `done` with its time. It is refused when the note is empty, when the task is already `done`, when the task is `new` and a task of its `depends_on` is not `done`, and when the feature is closed.
 - Close a task directly only when the human partner asks for it, or when a skill says so. Why: the review and the real test find the defects that the tests miss.
+- **The real test is an option of the feature.** The field `real_test` of the feature is `true` or `false`. `create` writes `true`, unless it is asked for no real test. A file with no field `real_test` has a real test.
+  - With `real_test` at `false`, a task goes `new -> dev -> review -> done`. `review -> done` needs the reviewer output as note: its first line is `APPROVED`. It is kept in the field `review` of the task. The rest is the move `real-testing -> done`: it runs `test_command`, merges the worktree and commits. The task gets no field `real_testing`.
+  - With `real_test` at `false`, `review -> real-testing` is refused, with the reason: the feature has no real test.
+  - `real-test <feature> <on|off>` (the MCP tool `progress_real_test`) changes the option of an open feature. A task that is already in `real-testing` finishes its real test, and a task that is `done` stays `done`. A closed feature is refused.
+  - Turn the real test off only when the human partner asks for it. Never turn it off to go faster, nor because a real test rejected a task.
 - `create` keeps its time (UTC, to the second) in the field `created` of the feature.
 - Each write of the file keeps the project root in the field `root`. The web view finds the project of a feature with it.
 - Two project roots with the same folder name (`/work/shop` and `/old/shop`) share the folder `~/specs/shop/`. The field `root` says whose feature it is. Every command refuses the feature of the other project, with the reason: use another feature name. `status` and `verify` leave such a feature out. A `root` that no longer exists is a project that was moved: its features belong to the project that has its folder name.
@@ -116,9 +122,10 @@ Limits:
 
 | Tool | Does |
 |---|---|
-| `progress_create(feature, test_command, tasks)` | Creates `~/specs/<project>/<feature>/progress.json`, every task `new`. |
-| `progress_next(feature)` | Lists the `ready` tasks (new, all dependencies done), the tasks in `dev`, `review` and `real-testing`, the `waiting` ones, `finished` and the `test_command`. `folder` is the full path of the folder of the feature. Each task has `path`: the full path of its task file. |
-| `progress_update(feature, task_id, status, note)` | Moves one task to its next status. `note` is the output of the reviewer or of the real tester: required for `real-testing`, for `done` and for a rejection. Creates and merges the worktree of a parallel task. |
+| `progress_create(feature, test_command, tasks, real_test)` | Creates `~/specs/<project>/<feature>/progress.json`, every task `new`. `real_test` is `true` when it is left out: give `false` for a feature with no real test. |
+| `progress_real_test(feature, real_test)` | Turns the real test of an open feature on (`true`) or off (`false`). Only when the human partner asks for it. |
+| `progress_next(feature)` | Lists the `ready` tasks (new, all dependencies done), the tasks in `dev`, `review` and `real-testing`, the `waiting` ones, `finished`, the `test_command` and `real_test`. `folder` is the full path of the folder of the feature. Each task has `path`: the full path of its task file. |
+| `progress_update(feature, task_id, status, note)` | Moves one task to its next status. `note` is the output of the reviewer or of the real tester: required for `real-testing`, for `done` and for a rejection. With no real test, an approved task goes from `review` to `done` with the output of the reviewer. Creates and merges the worktree of a parallel task. |
 | `progress_close_task(feature, task_id, note)` | Closes one task directly: moves it to `done` whatever its status, with no review and no real test. `note` is required: why. It runs the test command, merges the worktree and commits, as the move to `done` does. |
 | `progress_close_feature(feature)` | Closes one feature whose tasks are all done and whose test command passes. No push and no pull request. |
 | `progress_review_comment(feature, task_id, comment)` | Adds why the reviewer rejected the task to `review_comments`. |
@@ -146,7 +153,8 @@ The project root is the folder the server starts in. Set `TDD_PROGRESS_ROOT` to 
 Same operations, same rules, no dependency. The stop hook `hooks/tdd_gate.py` runs `verify`: register it in your tool as a hook that runs when the agent stops. The file `README.md` at the root of this repository says when this hook blocks the stop.
 
 ```
-python3 mcp-servers/tdd-progress/progress.py create <feature> --test-command "<command>" --tasks tasks.json
+python3 mcp-servers/tdd-progress/progress.py create <feature> --test-command "<command>" --tasks tasks.json [--no-real-test]
+python3 mcp-servers/tdd-progress/progress.py real-test <feature> <on|off>
 python3 mcp-servers/tdd-progress/progress.py next <feature>
 python3 mcp-servers/tdd-progress/progress.py update <feature> <task> <dev|review|real-testing|done> [--note "<agent output>"]
 python3 mcp-servers/tdd-progress/progress.py close-task <feature> <task> "<why the task is done with no review and no real test>"
@@ -178,7 +186,7 @@ signup (closed): 1 of 1 tasks done
   T1    done    0           Send the welcome mail
 ```
 
-- The first line of a block is the feature, `open` or `closed`, and its number of tasks that are `done`.
+- The first line of a block is the feature, `open` or `closed`, and its number of tasks that are `done`. A feature with no real test says it there: `login (open, no real test): 1 of 3 tasks done`.
 - `REJECTIONS` is the number of times the task was sent back to `dev`, by the review or by the real test.
 - With no feature of the project, the command prints `No feature: /home/me/specs/<project> holds no progress.json.`, with the full path of the folder of the project in `~/specs`.
 - `status` shows the features of this project only. The web view shows every project.
@@ -186,7 +194,7 @@ signup (closed): 1 of 1 tasks done
 The summary is the same data for a program: `status --json` prints it, and `progress_status` returns it with the dashboard under the key `dashboard`.
 
 ```json
-{"feature": "login", "status": "open",
+{"feature": "login", "status": "open", "real_test": true,
  "counts": {"new": 1, "dev": 1, "review": 0, "real-testing": 0, "done": 1},
  "tasks": {"T1": "done", "T2": "dev", "T3": "new"},
  "rejections": {"T1": 0, "T2": 3, "T3": 0},
@@ -202,7 +210,8 @@ The summary is the same data for a program: `status --json` prints it, and `prog
 - `review_comments`, `user_comments`: the comments of the task, oldest first.
 - `closed`: the note of the task when it was closed directly (`close-task`), else `""`.
 - `seconds` of the feature: from the first move of a task to the last one, `null` while a task has no time. With tasks at the same time, it is less than the sum of the tasks.
-- `table`: the same numbers as a Markdown table, `unknown` for `null`.
+- `table`: the same numbers as a Markdown table, `unknown` for `null`. It has no column `Real tester` when the feature has no real test and no task was ever in `real-testing`.
+- `real_test`: `false` when the feature has no real test. The summary then says `None: the feature has no real test.` under `## Why the user rejected`, when no real test rejected a task.
 
 ```
 | Task | Title | Attempts | Time | Developer | Reviewer | Real tester |
@@ -226,7 +235,7 @@ The page shows, from top to bottom:
 
 - **At work now.** One card per agent that works on a task: `tdd-developer` for a task in `dev`, `tdd-reviewer` for a task in `review`, `tdd-real-tester` for a task in `real-testing`. The card gives the project and the feature (`shop / login`), the task, its rejections, its worktree and the time since the task got this status.
 - **One block per project.** Its title is the name of the project, with its project root. The project of the newest feature comes first.
-- **One block per feature**, in the block of its project. The newest feature comes first: the features are in the order of their creation, newest first. A block gives its status, when it was created, when it last changed, the number of tasks done, the test command, and one column per step: `To do` (`new`), `Developer`, `Reviewer`, `Real tester`, `Done`. A task is a card in the column of its status. A card moves to the next column when the task changes status. A card in `To do` says which tasks it waits for. A card can show the remarks to fix, the review and the real test.
+- **One block per feature**, in the block of its project. The newest feature comes first: the features are in the order of their creation, newest first. A block gives its status, when it was created, when it last changed, the number of tasks done, the test command, and one column per step: `To do` (`new`), `Developer`, `Reviewer`, `Real tester`, `Done`. A feature with no real test shows the mark `no real test` next to its status, and has no column `Real tester`, unless a task is still in `real-testing`. A task is a card in the column of its status. A card moves to the next column when the task changes status. A card in `To do` says which tasks it waits for. A card can show the remarks to fix, the review and the real test.
 - **The spec of a feature.** In the block of a feature, above its columns, one line gives its spec: the title of the spec, its status (`draft`, then `approved`) and the path of its file `spec.md`. A feature is shown as soon as the skill `tdd-elaborate` writes its draft spec: it needs no task. Until the skill `tdd-plan` makes its tasks, the block shows `no task yet` in place of the status of the feature, and no column. A feature with no `spec.md`, such as a bug fix, has no such line.
 - **Summary.** Under the columns of a feature, the file `summary.md` of the folder of the feature, that the skill `tdd-summary` wrote at the end of the feature: the time and the attempts of each task, and why the tasks were rejected. Its tables, headings and lists are drawn. The block is shown only when the file exists. A click on the title `Summary` folds or unfolds it. The button `Summary` next to the name of the feature opens the feature and shows its summary: a closed feature is folded.
 - **Why tasks were rejected.** Under the summary of a feature, one block per task that was rejected at least once. The block lists the comments of this task in `review_comments` and `user_comments`, oldest first. Each comment shows who rejected the task (`Reviewer` or `Real tester`), the attempt it rejected (`rejected attempt 2`), its time and its whole text. When the task has more rejections than comments (a merge conflict, or a rejection made before the comments were kept), the block says how many have no comment. A click on the title `Why tasks were rejected` folds or unfolds the list. The button `Reasoning` of a block opens the panel of its task.
@@ -285,10 +294,10 @@ $A/install_claude.py workflow/tdd-loop workflow/tdd-bugfix skill/tdd-do
 
 Start the tool in the project. Accept the MCP server `tdd-progress` and the hook when it asks. Then:
 
-1. Write `/tdd-elaborate <what the feature does, and the command that runs the tests>`. Answer the questions, if any.
+1. Write `/tdd-elaborate <what the feature does, and the command that runs the tests>`. Answer the questions, if any. One of them asks if the feature gets a real test, unless your request says it (`with a real test`, `no real test`). With no real test, a task is done when its review approves it.
 2. Read `~/specs/<project>/<feature>/spec.md` and say that you approve it. `<project>` is the name of the folder of your project. The plan and the development follow with no other pause.
-3. To continue a feature in a later session, write `Continue the feature <feature>`.
+3. To continue a feature in a later session, write `Continue the feature <feature>`. To change the option of a feature that is started, write `Turn the real test of <feature> off` (or `on`).
 4. To see where every feature is, write `Show the progress`, or run `python3 mcp-servers/tdd-progress/progress.py status` in a terminal. To follow it live in the browser, run `python3 mcp-servers/tdd-progress/web.py --open`: one page shows every project (see `## Web view`).
-5. To fix a bug, write `/tdd-bugfix <the input, the result you get, the result you expect>`. A test that fails proves the bug first. Then the fix is developed, reviewed and really tested as the one task of the feature `fix-<name>`, with no spec to approve and no plan.
+5. To fix a bug, write `/tdd-bugfix <the input, the result you get, the result you expect>`. A test that fails proves the bug first. Then the fix is developed, reviewed and really tested as the one task of the feature `fix-<name>`, with no spec to approve and no plan. Add `no real test` to the request to leave the real test out.
 6. To do one task at once, write `/tdd-do <the task, and the command that runs the tests>`. The task is recorded as the one task of the feature `do-<name>`, and the main agent does it test first, with no spec to approve, no plan, no review and no real test. While it works, the web view shows the task in the column `Developer`. Then the task is closed directly as `done` (`close-task`) and the feature is closed (`close-feature`): the web view shows the task in the column `Done` of a feature that is `closed`. In a git repository, the task is one commit on the branch `feature/do-<name>`, and no pull request is opened.
 7. In a git repository, nothing more to do: the feature gets its branch `feature/<feature>`, each done task is one commit, and the pull request is opened at the end (see `## Git`). The pull request needs the GitHub command line `gh`, signed in.
