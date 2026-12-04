@@ -22,6 +22,8 @@ server = MCPServer("tdd-progress", log_level="WARNING", instructions=(
     "folder of the project root: the spec, the task files and the progress file are there, not in the project. "
     "A task goes new -> dev -> review -> real-testing -> done; "
     "a review or a real test can send it back to dev, with no limit. "
+    "The real test is an option of the feature: with real_test false, a task goes review -> done. "
+    "progress_real_test turns it off or on: only when the human partner asks for it. "
     "progress_close_task moves a task to done directly, whatever its status: only when the human partner or a "
     "skill asks for it. progress_close_feature closes a feature whose tasks are all done, with no pull request. "
     "Each rejection is also kept as a comment: progress_review_comment for the reviewer, "
@@ -47,17 +49,19 @@ def call(operation, *arguments):
 
 
 @server.tool()
-def progress_create(feature: str, test_command: str, tasks: list[Task]) -> dict:
+def progress_create(feature: str, test_command: str, tasks: list[Task], real_test: bool = True) -> dict:
     """Create ~/specs/<project>/<feature>/progress.json with every task in status new.
 
     feature: kebab-case name. test_command: one shell command, run from the project
     root, that builds and runs all the tests and exits 0 only when they pass.
     tasks: each has an id (T1, T2, ...), a title and depends_on (ids of the tasks that
-    must be done first). Refused: duplicate id, unknown dependency, dependency cycle,
+    must be done first). real_test: true by default, each task gets a real test after its
+    review. Give false only when the human partner or the spec asks for no real test: the
+    tasks then go review -> done. Refused: duplicate id, unknown dependency, dependency cycle,
     a feature that has already started, a feature of another project that has the same
     folder name as this project.
     """
-    return call(progress.create, feature, test_command, [task.model_dump() for task in tasks])
+    return call(progress.create, feature, test_command, [task.model_dump() for task in tasks], real_test)
 
 
 @server.tool()
@@ -66,6 +70,7 @@ def progress_next(feature: str) -> dict:
 
     ready: new tasks whose dependencies are all done. dev, review, real-testing: tasks in progress.
     waiting: ids of new tasks with an unfinished dependency. finished: true when every task is done.
+    real_test: false when the feature has no real test: an approved task then goes review -> done.
     test_command: the command that runs all the tests. folder: the full path of the folder of the
     feature, which holds spec.md, the task files, the evidence of the real tests and summary.md.
     Each task has path, the full path of its task file. A task in progress that has
@@ -88,7 +93,12 @@ def progress_update(feature: str, task_id: str, status: Literal["dev", "review",
     human partner in your report. dev -> review. review -> real-testing: note is required
     and holds the reviewer output, whose first line is APPROVED.
     real-testing -> done: note is required and holds the real tester output, whose first
-    line is PASSED; the tool then runs the test command, refused while it fails; then it
+    line is PASSED.
+    A feature with no real test (real_test is false in progress_next): review -> real-testing
+    is refused, and the move is review -> done: note is required and holds the reviewer
+    output, whose first line is APPROVED. In a feature with a real test, review -> done is
+    refused.
+    A move to done runs the test command, refused while it fails; then it
     commits every change of the project with the message "<feature> <task id>: <title>",
     refused while the commit fails. The commit never takes a build folder (build,
     cmake-build-*, out, dist, target, node_modules, __pycache__, .venv, venv, or a folder
@@ -141,6 +151,19 @@ def progress_close_feature(feature: str) -> dict:
 
 
 @server.tool()
+def progress_real_test(feature: str, real_test: bool) -> dict:
+    """Turn the real test of one feature off (real_test false) or on (real_test true).
+
+    Call it only when the human partner asks for it. Never call it to go faster, nor because
+    the real test rejected a task. With no real test, a task goes review -> done with the
+    reviewer output, and no real tester works on it. A task that is already in real-testing
+    finishes its real test, and a done task stays done. The result has feature and real_test.
+    Refused: an unknown feature, a closed feature.
+    """
+    return call(progress.set_real_test, feature, real_test)
+
+
+@server.tool()
 def progress_review_comment(feature: str, task_id: str, comment: str) -> dict:
     """Keep why the reviewer rejected a task: comment is the reviewer output (REJECTED and its remarks).
 
@@ -170,6 +193,7 @@ def progress_summary(feature: str) -> dict:
     attempts: the runs of the developer (1 + rejections; 0 for a task that the developer never
     got). seconds: from the start of the task to done; seconds_by_status: the time in dev, review
     and real-testing; both null when the task is not done or its history misses a move.
+    real_test: false when the feature has no real test; its table then has no column Real tester.
     review_comments and user_comments: why the reviewer and the real tester rejected it, oldest
     first. closed: the note of the task when progress_close_task closed it directly, else "".
     table: the same numbers as a Markdown table, and the total time of the feature. Copy table as
@@ -197,7 +221,8 @@ def progress_status(feature: str = "") -> dict:
 
     With a feature name: that feature. With no name: every feature, under the key features.
     A feature has counts (tasks per status), tasks (status of each task), rejections (times
-    each task was sent back to dev), remaining and finished. dashboard: the same as text.
+    each task was sent back to dev), remaining, finished and real_test (false when the feature
+    has no real test). dashboard: the same as text.
     When the human partner asks for the progress, show dashboard as it is.
     """
     summary = call(progress.status, feature) if feature else {"features": call(progress.status)}
