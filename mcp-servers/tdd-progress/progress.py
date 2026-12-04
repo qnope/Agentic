@@ -290,6 +290,12 @@ def _task_branch(feature, task):
     return f"tdd/{feature}/{task['id']}"
 
 
+def _task_commit(root, message):
+    """The short hash of the commit of a task: the last commit of the project root with this message, or ""."""
+    found = _git(root, "log", "--format=%h %s", "--fixed-strings", f"--grep={message}")[1].splitlines()
+    return next((line.partition(" ")[0] for line in found if line.partition(" ")[2] == message), "")
+
+
 def _add_worktree(root, feature, task):
     """Give the task its own checkout of the last commit, on its own branch. Return '' or why it has none."""
     if not _branch(root):
@@ -314,6 +320,8 @@ def _merge_worktree(root, data, task, empty=False):
 
     Return '' when the root holds the work, or the merge conflict that the developer has to resolve.
     `empty` accepts a worktree that holds no change: the root then gets no commit.
+    An earlier call can have merged the work before the tests failed in the root: the commit of the task is then in
+    the history of the root, last or under the commits of other tasks, and the root gets no other commit.
     """
     tree, stays = Path(root) / task["worktree"], f"task '{task['id']}' stays in {task['status']}: "
     message = _subject(data["feature"], task)
@@ -322,6 +330,9 @@ def _merge_worktree(root, data, task, empty=False):
     merging = _git(tree, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")[0] == 0
     if merging or _git(tree, "diff", "--cached", "--quiet")[0] != 0:
         _must(tree, "commit", "--quiet", "--no-verify", "-m", message)
+    merged = _task_commit(root, message)
+    if merged and _must(tree, "rev-parse", "HEAD^{tree}") == _must(root, "rev-parse", merged + "^{tree}"):
+        return ""  # The worktree did not change since its merge: it has nothing to bring, and nothing to merge.
     head = _must(root, "rev-parse", "HEAD")
     code, output = _git(tree, "merge", "--quiet", "--no-edit", "--no-verify", head)
     if code != 0:
@@ -333,8 +344,8 @@ def _merge_worktree(root, data, task, empty=False):
                 f"{task['worktree']}, run `git merge {head}`, keep the work of both sides and make the tests pass")
     content = _must(tree, "rev-parse", "HEAD^{tree}")
     if content == _must(root, "rev-parse", "HEAD^{tree}"):
-        if empty or _must(root, "log", "-1", "--format=%s") == message:
-            return ""  # An earlier call merged it, then the tests failed in the root.
+        if empty or merged:
+            return ""  # The root already holds all the work of the worktree.
         raise ProgressError(f"{stays}its worktree {task['worktree']} holds no change: develop the task in it")
     code, output = run_tests(data["test_command"], tree)
     if code != 0:
@@ -442,10 +453,11 @@ def _finish(root, data, task, field, note, direct=False):
                             f"(exit {code}): {data['test_command']}\n{output[-2000:]}")
     task[field] = note.strip()
     _move(task, "done")
-    merged = task.pop("worktree", None)
-    # The merge of a worktree made the commit of the task: the rest goes in it.
-    amend = bool(merged) and _must(root, "log", "-1", "--format=%s") == _subject(feature, task)
-    result = {**_view(root, feature, task), "commit": _record(root, data, _subject(feature, task), amend)}
+    merged, subject = task.pop("worktree", None), _subject(feature, task)
+    # The merge of a worktree made the commit of the task: the rest goes in it while it is the last commit.
+    amend = bool(merged) and _must(root, "log", "-1", "--format=%s") == subject
+    commit = _record(root, data, subject, amend) or (_task_commit(root, subject) if merged else "")
+    result = {**_view(root, feature, task), "commit": commit}
     if merged:
         _remove_worktree(root, feature, task, merged)
     return result

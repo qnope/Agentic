@@ -108,6 +108,10 @@ Tasks that can run at the same time are each developed in their own git worktree
   6. It puts the other changes of the project root, if any, in the commit of step 4: the task is one commit. The result has `commit`: its short hash.
 
   Then it removes the worktree, its branch and the field `worktree`.
+- A move to `done` that is refused at step 5 or 6 keeps the commit of step 4 in the project root, and the task keeps its status and its worktree. Other tasks can be merged on top of this commit. Ask the move to `done` again, at any time: the tool finds the commit of the task in the history of the branch by its message, whatever its place.
+  - The worktree did not change since step 4: the tool skips steps 2 to 4. It runs `test_command` in the project root, on its last commit, and the task is `done` when it passes. The result has `commit`: the short hash of the commit of step 4.
+  - The worktree changed since step 4: the tool does every step again. Step 4 adds a second commit with the same message.
+  - In both cases, when the commit of step 4 is not the last commit, step 6 puts the other changes of the project root, if any, in a new commit with the same message. The result then has `commit`: the short hash of this new commit.
 - A direct close (`close-task`) of a task with a worktree does the same steps. One difference: it accepts a worktree that holds no change, which `real-testing -> done` refuses. Step 4 then adds no commit, and the worktree is removed.
 - `.worktrees/` is added to `.git/info/exclude`: git does not show it in the project root.
 - Two `update` calls on one feature at the same time run one after the other. Not on Windows: there, call `update` one at a time.
