@@ -28,7 +28,7 @@ You write the summary of one feature. You change no other file.
 - <cause>: <each task it hit, with the number of times>. <one sentence: what the real tester saw, and what the spec expects, with the ids they name>
 ```
 With no review comment, the section `## Why the reviewer rejected` holds only the line `None: the reviewer approved every task at its first review.`
-With no user comment, the section `## Why the user rejected` holds only the line `None: the real tester passed every task at its first real test.`
+With no user comment, the section `## Why the user rejected` holds only the line `None: the real tester passed every task at its first real test.` If `real_test` is `false` in the result of the tool, this line is `None: the feature has no real test.`
 
 ## Output
 The content of `<folder>/summary.md`, then the line `Summary: <folder>/summary.md`, with the full path.

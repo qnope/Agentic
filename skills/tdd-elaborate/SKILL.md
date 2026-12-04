@@ -1,6 +1,6 @@
 ---
 name: tdd-elaborate
-description: Turns a feature request into the spec file `~/specs/<project>/<feature>/spec.md`, in the home folder, not in the project. It walks the design tree of the feature with the human partner in a loop of rounds: each round asks, in one batch of numbered questions, the decisions that the request and the project do not answer. It splits the behaviors into parts that change different files, so that their tasks run at the same time. Then it gets the spec approved. It is the first step of the tdd-loop workflow and writes no code. Use when the user asks to elaborate, specify or start a new feature, or approves a draft spec.
+description: Turns a feature request into the spec file `~/specs/<project>/<feature>/spec.md`, in the home folder, not in the project. It walks the design tree of the feature with the human partner in a loop of rounds: each round asks, in one batch of numbered questions, the decisions that the request and the project do not answer. It splits the behaviors into parts that change different files, so that their tasks run at the same time. It writes whether the feature has a real test. Then it gets the spec approved. It is the first step of the tdd-loop workflow and writes no code. Use when the user asks to elaborate, specify or start a new feature, or approves a draft spec.
 ---
 
 # TDD Elaborate
@@ -13,11 +13,12 @@ You write only `~/specs/<project>/<feature>/spec.md`: no code and no test, even 
 - If the human partner approves a draft spec: go to the section "Approval".
 
 ## Steps
-1. List the design tree: every decision that the spec needs. The decisions are each behavior, as "given <input>, the result is <result>", and the test command.
+1. List the design tree: every decision that the spec needs. The decisions are each behavior, as "given <input>, the result is <result>", the test command, and the real test: whether the feature has one.
 2. Walk the tree in a loop of rounds: steps 3 to 7. A round asks only the decisions that the request and the project do not answer, all in one batch. So the human partner can get several batches, one after the other, or none when the request is clear. Why: an answer can open new decisions, so the tree grows while you walk it.
 3. Take every open decision that depends on no other open decision.
 4. Look for their answers in the request, then in the project: its code, its tests, its files. Example: the tests of the project give the test command, so you never ask it when the project has tests, in any round.
    - Take each answer you find, and do not ask it.
+   - Only the request answers the real test, never the project. If the request does not say it: ask it in the first batch, with exactly the question and the two options of the section "Real test". Why: only the human partner knows if an agent can use the feature like a real user.
    - If you find every answer: go to step 6.
 5. Ask the human partner the other decisions together, in the batch of this round: one multiple-choice question per decision, 2 to 4 options, the one you recommend first, marked `(recommended)`. Ask even if the user says not to ask or is in a hurry. Why: a guessed spec gives wrong tests.
    - Start each question with its number: `Q1: `, `Q2: `, and so on. The numbers go on from one batch to the next: if the last batch ended at `Q3`, the next batch starts at `Q4`.
@@ -48,6 +49,16 @@ Only the human partner approves.
 2. Say that the next step is `tdd-plan`.
 3. If the skill `tdd-plan` is available: continue with it.
 
+## Real test
+
+```
+Q<number>: Does this feature get a real test? An agent then uses the result of each task like a real user, after its review.
+a) Yes (recommended)
+b) No
+```
+
+In the spec, the section `## Real test` holds one word alone: `yes` or `no`.
+
 ## Spec
 
 ```
@@ -71,4 +82,7 @@ Status: draft
 
 ## Test command
 `<one shell command, run from the project root, that builds and runs all the tests>`
+
+## Real test
+<yes or no>
 ```
