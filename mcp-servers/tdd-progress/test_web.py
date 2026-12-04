@@ -105,6 +105,13 @@ class Base(unittest.TestCase):
     def create(self, feature="login", tasks=TASKS):
         progress.create(self.root, feature, "run-tests", tasks)
 
+    def spec(self, feature="login", status="draft", text=None):
+        """Write the spec of a feature as the skill tdd-elaborate does: no other file. Return its file."""
+        file = self.specs / feature / "spec.md"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"# Spec: {feature}\n\nStatus: {status}\n\n## Goal\nLog a user in.\n" if text is None else text)
+        return file
+
     def move(self, task_id, *statuses, feature="login"):
         """Move a task through the statuses. Each status gets the output it needs. A move back to dev is a rejection."""
         with patch.object(progress, "run_tests", return_value=(0, "all green")):
@@ -319,6 +326,66 @@ class SnapshotTest(Base):
         features = {f["feature"]: f["summary"] for f in self.view.snapshot()["features"]}
         self.assertEqual(features, {"login": text, "signup": None})
 
+    def test_a_spec_with_no_task_is_a_feature_with_the_title_and_the_status_of_its_spec(self):
+        at = self.spec(status="draft").stat().st_mtime
+        snapshot = self.view.snapshot()
+        feature = self.feature(snapshot)
+        self.assertEqual(feature["spec"], {"title": "Spec: login", "status": "draft", "updated": at})
+        self.assertEqual((feature["status"], feature["tasks"], feature["test_command"], feature["root"]),
+                         (None, [], None, None))
+        self.assertEqual((feature["folder"], feature["created"], feature["updated"]),
+                         (f"~/specs/{self.root.name}/login", at, at))
+        self.assertNotIn("error", feature)
+        self.assertEqual((snapshot["agents"], snapshot["events"]), ([], []))
+
+    def test_a_feature_with_tasks_gives_its_spec_and_a_feature_without_spec_gives_none(self):
+        self.create()
+        at = self.spec(status="approved").stat().st_mtime
+        self.create("do-fix-typo", [TASKS[0]])
+        features = {feature["feature"]: feature for feature in self.view.snapshot()["features"]}
+        login = features["login"]
+        self.assertEqual(login["spec"], {"title": "Spec: login", "status": "approved", "updated": at})
+        self.assertEqual((login["status"], len(login["tasks"]), login["updated"]), ("open", 4, self.changed()))
+        self.assertEqual((features["do-fix-typo"]["spec"], len(features["do-fix-typo"]["tasks"])), (None, 1))
+
+    def test_a_spec_without_heading_has_the_name_of_its_feature_and_one_without_status_line_has_no_status(self):
+        self.spec("export", text="Status:   approved  \n\n## Goal\nExport the data.\n")
+        self.spec("import", text="# Spec: import \r\n\r\n## Goal\r\nImport the data. Status: unknown\r\n")
+        self.spec("empty", text="")
+        specs = {f["feature"]: (f["spec"]["title"], f["spec"]["status"]) for f in self.view.snapshot()["features"]}
+        self.assertEqual(specs, {"export": ("export", "approved"), "import": ("Spec: import", None),
+                                 "empty": ("empty", None)})
+
+    def test_a_spec_with_no_task_is_dated_by_the_last_write_of_its_file(self):
+        with patch.object(progress, "_now", return_value="2026-12-01T10:00:00Z"):
+            self.create()
+        for feature, written in (("export", "11:00"), ("import", "09:00"), ("login", "12:00")):
+            os.utime(self.spec(feature), (web._time(f"2026-12-01T{written}:00Z"),) * 2)
+        features = self.view.snapshot()["features"]
+        self.assertEqual([(f["feature"], f["created"]) for f in features], [
+            ("export", web._time("2026-12-01T11:00:00Z")), ("login", web._time("2026-12-01T10:00:00Z")),
+            ("import", web._time("2026-12-01T09:00:00Z"))])
+
+    def test_a_spec_that_cannot_be_read_is_left_out(self):
+        (self.specs / "broken" / "spec.md").mkdir(parents=True)  # A folder with the name of the file: nothing to read.
+        self.create()
+        (self.specs / "login" / "spec.md").mkdir()
+        self.assertEqual([(f["feature"], f["spec"]) for f in self.view.snapshot()["features"]], [("login", None)])
+
+    def test_the_approval_of_a_spec_is_an_event_and_its_plan_is_not(self):
+        file = self.spec(status="draft")
+        self.assertEqual(self.view.snapshot()["events"], [])
+        self.spec(status="approved")
+        os.utime(file, (1796000000, 1796000000))
+        approval = {"time": 1796000000, "project": self.root.name, "feature": "login", "task": None, "spec": True,
+                    "from": "draft", "to": "approved"}
+        self.assertEqual(self.view.snapshot()["events"], [approval])
+        self.create()  # The plan gives the feature its status and its tasks: a status that appears is not a change.
+        self.assertEqual(self.view.snapshot()["events"], [approval])
+        self.move("T1", "dev")
+        self.assertEqual([(event["task"], event["spec"], event["to"]) for event in self.view.snapshot()["events"]],
+                         [("T1", False, "dev"), (None, True, "approved")])
+
     def test_a_project_with_no_feature_gives_empty_lists(self):
         snapshot = self.view.snapshot()
         self.assertEqual((snapshot["features"], snapshot["agents"], snapshot["events"]), ([], [], []))
@@ -340,8 +407,8 @@ class SnapshotTest(Base):
         self.move("T1", "dev")
         snapshot = self.view.snapshot()
         self.assertEqual(snapshot["events"], [
-            {"time": self.changed(), "project": self.root.name, "feature": "login", "task": "T1", "from": "new",
-             "to": "dev"}])
+            {"time": self.changed(), "project": self.root.name, "feature": "login", "task": "T1", "spec": False,
+             "from": "new", "to": "dev"}])
         self.assertEqual(snapshot["agents"][0]["since"], self.changed())
         self.assertEqual([task["since"] for task in snapshot["features"][0]["tasks"]], [self.changed(), None, None, None])
 
@@ -532,6 +599,13 @@ class HttpTest(Base):
         self.move("T1", "dev")
         agents = json.loads(get(self.url + "/api/progress")[2])["agents"]
         self.assertEqual([(a["agent"], a["task"], a["since"]) for a in agents], [("tdd-developer", "T1", self.changed())])
+
+    def test_the_api_gives_a_spec_as_soon_as_its_file_is_written(self):
+        self.assertEqual(json.loads(get(self.url + "/api/progress")[2])["features"], [])
+        self.spec(status="draft")
+        features = json.loads(get(self.url + "/api/progress")[2])["features"]
+        self.assertEqual([(f["feature"], f["status"], f["tasks"], f["spec"]["title"], f["spec"]["status"])
+                          for f in features], [("login", None, [], "Spec: login", "draft")])
 
     def test_the_root_gives_the_page(self):
         status, headers, text = get(self.url + "/")

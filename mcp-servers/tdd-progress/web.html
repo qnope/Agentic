@@ -200,6 +200,9 @@ h2, .fold h4 {
   color: var(--ink-2);
 }
 .pill.closed { background: var(--ink); border-color: var(--ink); color: var(--plane); }
+.pill.draft, .pill.unplanned { border-style: dashed; }
+.pill.approved { color: var(--ink); border-color: color-mix(in srgb, var(--good) 55%, var(--line)); }
+.pill.approved .icon { color: var(--good); }
 .ago { color: var(--ink-2); font-size: 13px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .meter { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
 .meter .count { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -222,6 +225,27 @@ h2, .fold h4 {
   overflow-wrap: anywhere;
 }
 .problem .icon { color: var(--critical); font-size: 16px; margin-top: 2px; }
+
+/* The spec of a feature: its title and its status, above the pipeline. A feature with no task yet shows only this. */
+.spec {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.problem:not([hidden]) + .spec { margin-top: 12px; }
+.spec-name { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }  /* A long title wraps next to its icon. */
+.spec-name .icon { font-size: 16px; margin-top: 2px; color: var(--ink-2); }
+.spec .title { font-weight: 600; }
+.spec .pill { display: inline-flex; align-items: center; gap: 4px; }
+.spec .pill .icon { font-size: 11px; }
+.spec .hint { margin-left: auto; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 
 /* The pipeline of a feature */
 .board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; align-items: start; }
@@ -682,6 +706,8 @@ function rejected(task) {
 
 // Two projects can have a feature of the same name: the project is in the name of a feature and in the key of a task.
 const nameOf = feature => feature.project + "/" + feature.feature;
+// A feature that has a spec and no progress file: it has no task yet, so it has no status and no pipeline.
+const unplanned = feature => !feature.error && feature.status == null;
 function opens(card, key) {  // A click on the card shows the reasoning of the agents of its task.
   card.dataset.key = key;
   card.addEventListener("click", event => {
@@ -711,14 +737,16 @@ function drawAgents(snapshot) {
   const ready = snapshot.features.flatMap(feature => (feature.tasks || []).filter(task => task.state === "ready"));
   const working = snapshot.agents.length;
   const tasksLeft = snapshot.features.some(f => (f.tasks || []).some(task => task.state !== "done"));
+  const specsOnly = snapshot.features.filter(unplanned).length;
   $("now-hint").textContent = working ? plural(working, "agent") : "";
   let rest = null;
   if (!snapshot.features.length)
-    rest = ["No feature yet", `The folder ${snapshot.specs} holds no progress.json. Start a feature with /tdd-elaborate.`];
+    rest = ["No feature yet",
+            `The folder ${snapshot.specs} holds no spec.md and no progress.json. Start a feature with /tdd-elaborate.`];
   else if (!working)
-    rest = !tasksLeft ? ["No agent works", "Every task is done."]
-      : ready.length ? ["No agent works now", `${plural(ready.length, "task")} can start.`]
-      : ["No agent works now", "No task can start."];
+    rest = tasksLeft ? ["No agent works now", ready.length ? `${plural(ready.length, "task")} can start.` : "No task can start."]
+      : specsOnly ? ["No agent works now", `${plural(specsOnly, "spec")} ${specsOnly === 1 ? "has" : "have"} no task yet.`]
+      : ["No agent works", "Every task is done."];
   const kept = new Map();  // A card that shows the same thing stays as it is: its ring goes on turning.
   const keep = (what, make) => {
     const key = JSON.stringify(what), card = people.get(key) || make();
@@ -756,6 +784,10 @@ function featureBlock(feature) {
   parts.bar.setAttribute("role", "img");
   parts.command = el("span", "command mono");
   parts.problem = el("div", "problem");
+  parts.specTitle = el("span", "title");
+  parts.specPill = el("span", "pill");
+  parts.specFile = el("span", "hint mono");
+  parts.spec = el("div", "spec", el("span", "spec-name", icon("doc"), parts.specTitle), parts.specPill, parts.specFile);
   parts.board = el("div", "board");
   for (const column of COLUMNS) {
     parts.lists[column.key] = el("div", "cards");
@@ -780,7 +812,7 @@ function featureBlock(feature) {
   parts.root.append(
     el("summary", "", el("div", "feature-name", el("span", "chevron", icon("chevron")), parts.name, parts.pill, parts.read),
        parts.ago, parts.meter = el("div", "meter", parts.count, parts.bar), parts.command),
-    parts.problem, parts.board, parts.digest, parts.rejections);
+    parts.problem, parts.spec, parts.board, parts.digest, parts.rejections);
   return parts;
 }
 
@@ -838,10 +870,21 @@ function drawFeature(feature) {
   if (!features.has(nameOf(feature))) features.set(nameOf(feature), featureBlock(feature));
   const parts = features.get(nameOf(feature)), tasks = feature.tasks || [];
   parts.name.textContent = feature.feature;
-  parts.pill.textContent = feature.error ? "not readable" : feature.status;
-  parts.pill.className = "pill " + (feature.status || "");
-  fill(parts.created, feature.created && "created ", feature.created && moment(feature.created),
-       feature.created && feature.updated && " · ");
+  parts.pill.textContent = feature.error ? "not readable" : feature.status || "no task yet";
+  parts.pill.className = "pill " + (feature.status || (unplanned(feature) ? "unplanned" : ""));
+  parts.pill.title = unplanned(feature)
+    ? "This feature has a spec and no progress.json: the skill tdd-plan makes its tasks when the spec is approved." : "";
+  const spec = feature.spec;
+  parts.spec.hidden = !spec;
+  if (spec) {
+    parts.specTitle.textContent = spec.title;
+    fill(parts.specPill, spec.status === "approved" && icon("check"), spec.status || "no status");
+    parts.specPill.className = "pill " + (["draft", "approved"].includes(spec.status) ? spec.status : "");
+    parts.specPill.title = "The status of the spec: the line Status of its file";
+    parts.specFile.textContent = `${feature.folder}/spec.md`;
+  }
+  const born = unplanned(feature) ? null : feature.created;  // A spec with no task yet has only the time of its last write.
+  fill(parts.created, born && "created ", born && moment(born), born && feature.updated && " · ");
   if (feature.updated) parts.changed.dataset.updated = feature.updated;
   else { delete parts.changed.dataset.updated; parts.changed.textContent = ""; }
   parts.read.hidden = parts.digest.hidden = !feature.summary;
@@ -852,8 +895,9 @@ function drawFeature(feature) {
   }
   parts.problem.hidden = !feature.error;
   fill(parts.problem, icon("alert"), el("span", "", feature.error || ""));
-  parts.board.hidden = parts.meter.hidden = Boolean(feature.error);
+  parts.board.hidden = parts.meter.hidden = Boolean(feature.error) || unplanned(feature);
   parts.command.textContent = feature.test_command ? "tests: " + feature.test_command : "";
+  parts.command.hidden = !feature.test_command;
   const counts = Object.fromEntries(COLUMNS.map(column => [column.key, 0]));
   for (const task of tasks) counts[COLUMN_OF[task.state]] += 1;
   fill(parts.count, el("b", "", String(counts.done)), ` of ${plural(tasks.length, "task")} done`);
@@ -964,6 +1008,7 @@ function drawEvents(events) {
     el("time", "", hour(event.time)), el("span", "where mono", event.project + " / " + event.feature),
     el("span", "what", event.task
       ? `${event.task} ${MOVES[event.from + ">" + event.to] || `went from ${event.from} to ${event.to}`}.`
+      : event.spec ? (event.to === "approved" ? "The spec is approved." : `The spec went from ${event.from} to ${event.to}.`)
       : "The feature is closed: every task is done and the tests pass."),
     el("span", "move", `${event.from} → ${event.to}`))));
   if (!events.length) $("events").append(el("li", "none", "Nothing changed yet. A task that moves is listed here."));
