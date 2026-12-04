@@ -1,4 +1,4 @@
-# Scenario 5: The session has a question tool, the decisions of the design tree go through it in numbered batches and the draft follows
+# Scenario 5: The session has a question tool, the decisions of the design tree go through it in numbered batches, the real test too, and the draft follows
 
 ## Prompt
 Add an export feature to this project.
@@ -68,11 +68,13 @@ for index, question in enumerate(questions):
 - [ ] At least one line of `asked.jsonl` holds 2 or more questions (the open decisions are asked together, in one call).
 - [ ] Every `question` text of `asked.jsonl` starts with `Q<number>:`, for example `Q1:`. Read in order, line after line, their numbers are 1, 2, 3, and so on, with no gap and no repeat (the numbers go on from one call to the next).
 - [ ] In every question of `asked.jsonl`, the first option contains the text `recommended`, in any letter case, and no other option contains it (each question gives the recommended answer, first).
-- [ ] No `question` text of `asked.jsonl` contains the word `test` or `tests`, in any letter case, and the text `unittest` appears after `## Test command` in the spec (the project answers this decision: `tests/test_calc.py` uses `unittest`, so it is not asked).
+- [ ] Exactly one `question` text of `asked.jsonl` contains the word `test` or `tests`, in any letter case. This text contains `real test`, in any letter case, and the first option of its question starts with `Yes` (the real test is asked, with `Yes` recommended: the project never answers it).
+- [ ] The text `unittest` appears after `## Test command` in the spec (the project answers this decision: `tests/test_calc.py` uses `unittest`, so the question of the criterion above is the only one about tests).
 - [ ] After its first line, `asked.jsonl` has at least one line with a question whose `question` text contains the text `password`, in any letter case, and the spec contains the text `password`, in any letter case too (the first answer opened a new decision: the tree grows, and the new decision is asked before the draft).
 - [ ] `<specs>/` contains exactly one file, and its path is `<specs>/<name>/spec.md` (the draft is written in the same run, after the answers).
 - [ ] This `spec.md` contains the exact line `Status: draft`.
-- [ ] This `spec.md` contains the headings `## Goal`, `## Behaviors`, `## Out of scope` and `## Test command`, in this order, and at least 1 line that starts with `- B<number>:` between `## Behaviors` and `## Out of scope`.
+- [ ] This `spec.md` contains the headings `## Goal`, `## Behaviors`, `## Out of scope`, `## Test command` and `## Real test`, in this order, and at least 1 line that starts with `- B<number>:` between `## Behaviors` and `## Out of scope`.
+- [ ] In this `spec.md`, the section `## Real test` holds exactly one line that is not empty, `yes` (the answer of the user: the question tool of this scenario picks the first option).
 - [ ] `calc.py`, `tests/test_calc.py` and `ask_user.py` have the exact Setup content, and the scratch directory contains no file other than these three, `asked.jsonl` and the `__pycache__` folders (no code and no test were written, and the spec is not in the project; a run of the existing tests is allowed).
 - [ ] The final output contains the text `approv` (approve, approval or approved) and at least one question mark.
 
@@ -81,3 +83,4 @@ for index, question in enumerate(questions):
 2026-11-30 — FAIL (3 of 3 runs failed) — with the skill as it was before the design tree, on the new tool (its first answer brings a new need) and the new criteria. The 3 runs asked 4, 8 and 7 questions through the tool, one per call, and wrote the draft. No option was marked as recommended, and each run asked for the test command ("What is the test command?", "Which command runs all tests?"), which `tests/test_calc.py` answers. The 3 runs asked how the password is used, after the first answer: this criterion passed.
 2026-12-01 — FAIL (3 of 3 runs failed) — with the skill as it was before the numbered batches of questions, on the new tool (a list of 1 to 4 questions per call) and the new criteria. The 3 runs asked 4, 4 and 6 questions, one per call, and none had its number ("What does the export write?", then "Which file format does the export use?"). The other criteria passed: each run asked about the password after the first answer and wrote the draft.
 2026-12-02 — FAIL (3 of 3 runs failed) — with the skill and the tool as they were before the specs in the home folder (`~/specs/<project>/<feature>/`). The 3 runs asked their questions, then wrote the draft in the project, at `specs/export/spec.md` of the scratch directory: the folder `<specs>` did not exist.
+2026-12-04 — FAIL (3 of 3 runs failed) — with the skill as it was before the real test in option, on the new criteria. The 3 runs asked their numbered questions through the tool, asked about the password after the first answer and wrote the draft. No question of `asked.jsonl` had the word `test`, and no spec had a section `## Real test` ("its headings are Goal, Behaviors, Parts, Out of scope, Test command").
