@@ -839,6 +839,13 @@ class WorktreeTest(GitBase):
         (tree / name).write_text(text)
         return tree
 
+    def merge_then_fail(self, task_id):
+        """Ask done for a task: its worktree is merged, then the tests fail in the root. Return its commit."""
+        self.move(task_id, "review", "real-testing")
+        with patch.object(progress, "run_tests", side_effect=[PASS, FAIL]):
+            self.refused("failed (exit 1)", progress.update, self.root, "login", task_id, "done", REAL_TEST)
+        return git(self.root, "rev-parse", "--short", "HEAD")
+
     def test_dev_gives_a_worktree_to_each_task_that_can_run_with_another(self):
         first, second = self.move("T1", "dev")[0], self.move("T2", "dev")[0]
         self.assertEqual((first["worktree"], second["worktree"]), (".worktrees/login/T1", ".worktrees/login/T2"))
@@ -962,12 +969,54 @@ class WorktreeTest(GitBase):
 
     def test_done_can_be_asked_again_when_the_tests_fail_in_the_root_after_the_merge(self):
         self.develop("T1", "one.txt", "1\n")
-        self.move("T1", "review", "real-testing")
-        with patch.object(progress, "run_tests", side_effect=[PASS, FAIL]):
-            self.refused("failed (exit 1)", progress.update, self.root, "login", "T1", "done", REAL_TEST)
+        self.merge_then_fail("T1")
         self.assertEqual((self.root / "one.txt").read_text(), "1\n")
         self.assertEqual(self.move("T1", "done")[0]["status"], "done")
         self.assertEqual(self.subjects()[:2], ["login T1: Reject an empty password", "base"])
+
+    def test_done_can_be_asked_again_after_another_task_was_merged_on_top_of_the_failed_one(self):
+        self.create(tasks=[{"id": "T4", "title": "Reject an empty password"}, {"id": "T8", "title": "Hash the password"}])
+        tree = self.develop("T4", "four.txt", "4\n")
+        self.develop("T8", "eight.txt", "8\n")
+        merged = self.merge_then_fail("T4")
+        self.move("T8", "review", "real-testing", "done")
+        head = git(self.root, "rev-parse", "HEAD")
+        result, run = self.move("T4", "done")
+        self.assertEqual([call.args[1] for call in run.call_args_list], [self.root])
+        self.assertEqual((result["status"], result["commit"], "worktree" in result), ("done", merged, False))
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.subjects()[:3], ["login T8: Hash the password", "login T4: Reject an empty password",
+                                               "base"])
+        self.assertEqual((self.stored()["tasks"][0]["status"], tree.exists()), ("done", False))
+        self.assertEqual((git(self.root, "branch", "--list", "tdd/*"), git(self.root, "status", "--porcelain")),
+                         ("", ""))
+
+    def test_done_can_be_asked_again_in_a_worktree_that_already_merged_the_task_put_on_top(self):
+        tree = self.develop("T1", "one.txt", "1\n")
+        self.develop("T2", "two.txt", "2\n")
+        merged = self.merge_then_fail("T1")
+        self.move("T2", "review", "real-testing", "done")
+        head = git(self.root, "rev-parse", "HEAD")
+        git(tree, "merge", "--quiet", "--no-edit", head)  # What a refused done left in the worktree.
+        result, run = self.move("T1", "done")
+        self.assertEqual([call.args[1] for call in run.call_args_list], [self.root])
+        self.assertEqual((result["status"], result["commit"], tree.exists()), ("done", merged, False))
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), head)
+
+    def test_done_asked_again_merges_nothing_when_the_task_on_top_changed_the_same_lines(self):
+        first = self.develop("T1", "app.txt", "one\n")
+        git(first, "commit", "--quiet", "--all", "--message", "a commit of the developer")
+        tree = self.develop("T2", "app.txt", "two\n")
+        merged = self.merge_then_fail("T1")
+        self.assertEqual(self.move("T2", "review", "real-testing", "done")[0]["status"], "dev")
+        subprocess.run(["git", "merge", merged], cwd=tree, capture_output=True)
+        (tree / "app.txt").write_text("one and two\n")
+        self.move("T2", "review", "real-testing", "done")
+        result, _ = self.move("T1", "done")
+        self.assertEqual((result["status"], result["commit"], result["rejections"]), ("done", merged, 0))
+        self.assertEqual((self.root / "app.txt").read_text(), "one and two\n")
+        self.assertEqual(self.subjects()[:3], ["login T2: Hash the password", "login T1: Reject an empty password",
+                                               "base"])
 
     def test_done_can_be_asked_again_when_the_commit_fails_in_the_root_after_the_merge(self):
         tree = self.develop("T1", "one.txt", "1\n")
