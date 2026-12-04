@@ -44,11 +44,11 @@ class ServerTest(unittest.TestCase):
     def call(self, *calls):
         return asyncio.run(session(server.server, calls))
 
-    def test_exposes_the_ten_tools(self):
+    def test_exposes_the_eleven_tools(self):
         names, _ = self.call()
-        self.assertEqual(names, ["progress_close_feature", "progress_close_task", "progress_create", "progress_next", "progress_pull_request",
-                                 "progress_review_comment", "progress_status", "progress_summary",
-                                 "progress_update", "progress_user_comment"])
+        self.assertEqual(names, ["progress_close_feature", "progress_close_task", "progress_create", "progress_next",
+                                 "progress_pull_request", "progress_real_test", "progress_review_comment",
+                                 "progress_status", "progress_summary", "progress_update", "progress_user_comment"])
 
     def test_runs_a_task_from_new_to_done(self):
         _, results = self.call(
@@ -77,6 +77,45 @@ class ServerTest(unittest.TestCase):
         stored = json.loads((self.specs / "login" / "progress.json").read_text())
         self.assertEqual([task["status"] for task in stored["tasks"]], ["done", "new"])
         self.assertEqual(json.loads(text(results[5]))["commit"], "")
+
+    def test_runs_a_task_with_no_real_test_from_review_to_done(self):
+        approved = "APPROVED\n- test_rejects_empty_password"
+        _, results = self.call(
+            ("progress_create", {**CREATE, "real_test": False}),
+            ("progress_next", {"feature": "login"}),
+            ("progress_update", {"feature": "login", "task_id": "T1", "status": "dev"}),
+            ("progress_update", {"feature": "login", "task_id": "T1", "status": "review"}),
+            ("progress_update", {"feature": "login", "task_id": "T1", "status": "real-testing", "note": approved}),
+            ("progress_update", {"feature": "login", "task_id": "T1", "status": "done", "note": approved}),
+            ("progress_status", {"feature": "login"}),
+            ("progress_summary", {"feature": "login"}),
+        )
+        self.assertEqual([result.is_error for result in results], [False] * 4 + [True] + [False] * 3)
+        self.assertFalse(json.loads(text(results[1]))["real_test"])
+        self.assertIn("feature 'login' has no real test", text(results[4]))
+        self.assertEqual(json.loads(text(results[5]))["status"], "done")
+        self.assertEqual(json.loads(text(results[6]))["dashboard"].splitlines()[0],
+                         "login (open, no real test): 1 of 2 tasks done")
+        self.assertFalse(json.loads(text(results[7]))["real_test"])
+        stored = json.loads((self.specs / "login" / "progress.json").read_text())
+        self.assertEqual((stored["real_test"], stored["tasks"][0]["review"], "real_testing" in stored["tasks"][0]),
+                         (False, approved, False))
+
+    def test_turns_the_real_test_of_a_feature_off_and_on(self):
+        _, results = self.call(
+            ("progress_create", CREATE),
+            ("progress_next", {"feature": "login"}),
+            ("progress_real_test", {"feature": "login", "real_test": False}),
+            ("progress_next", {"feature": "login"}),
+            ("progress_real_test", {"feature": "login", "real_test": True}),
+            ("progress_real_test", {"feature": "signup", "real_test": False}),
+        )
+        self.assertEqual([result.is_error for result in results], [False] * 5 + [True])
+        self.assertEqual([json.loads(text(results[index]))["real_test"] for index in (1, 2, 3, 4)],
+                         [True, False, False, True])
+        self.assertIn("no progress file", text(results[5]))
+        stored = json.loads((self.specs / "login" / "progress.json").read_text())
+        self.assertTrue(stored["real_test"])
 
     def test_keeps_the_comments_of_a_rejection_and_gives_them_in_the_summary(self):
         rejected, failed = "REJECTED\n- no test for B1", "FAILED\n- B1: it printed nothing"
@@ -153,7 +192,7 @@ class ServerTest(unittest.TestCase):
         process = StdioServerParameters(command=sys.executable, args=[script], cwd=str(self.root),
                                         env={k: v for k, v in os.environ.items() if k != "TDD_PROGRESS_ROOT"})
         names, results = asyncio.run(session(process, [("progress_create", CREATE)]))
-        self.assertEqual(len(names), 10)
+        self.assertEqual(len(names), 11)
         self.assertFalse(results[0].is_error)
         self.assertTrue((self.specs / "login" / "progress.json").exists())
 

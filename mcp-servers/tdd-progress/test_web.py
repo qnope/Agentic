@@ -102,8 +102,8 @@ class Base(unittest.TestCase):
         """The feature of this project in a snapshot."""
         return next(f for f in snapshot["features"] if (f["project"], f["feature"]) == (self.root.name, feature))
 
-    def create(self, feature="login", tasks=TASKS):
-        progress.create(self.root, feature, "run-tests", tasks)
+    def create(self, feature="login", tasks=TASKS, **options):
+        progress.create(self.root, feature, "run-tests", tasks, **options)
 
     def spec(self, feature="login", status="draft", text=None):
         """Write the spec of a feature as the skill tdd-elaborate does: no other file. Return its file."""
@@ -184,6 +184,29 @@ class SnapshotTest(Base):
         self.assertEqual((tasks["T3"]["waiting_for"], tasks["T4"]["waiting_for"]), ([], ["T3"]))
         self.assertEqual((tasks["T1"]["review"], tasks["T1"]["real_testing"]), (REVIEW, REAL_TEST))
         self.assertEqual((tasks["T2"]["rejections"], tasks["T2"]["note"]), (1, REMARKS))
+
+    def test_says_which_feature_has_no_real_test(self):
+        self.create()
+        self.create("signup", [TASKS[0]], real_test=False)
+        self.spec("export")
+        with patch.object(progress, "run_tests", return_value=(0, "all green")):
+            progress.update(self.root, "signup", "T1", "dev")
+            progress.update(self.root, "signup", "T1", "review")
+            progress.update(self.root, "signup", "T1", "done", REVIEW)
+        features = {feature["feature"]: feature for feature in self.view.snapshot()["features"]}
+        self.assertEqual({name: feature["real_test"] for name, feature in features.items()},
+                         {"login": True, "signup": False, "export": None})
+        task = features["signup"]["tasks"][0]
+        self.assertEqual((task["state"], task["agent"], task["review"], task["real_testing"]),
+                         ("done", None, REVIEW, ""))
+
+    def test_a_progress_file_written_before_the_option_has_a_real_test(self):
+        self.create()
+        file = self.specs / "login" / "progress.json"
+        data = json.loads(file.read_text())
+        del data["real_test"]
+        file.write_text(json.dumps(data))
+        self.assertIs(self.view.snapshot()["features"][0]["real_test"], True)
 
     def test_gives_why_each_task_was_rejected_with_the_attempt_and_who_rejected_it(self):
         self.create()
