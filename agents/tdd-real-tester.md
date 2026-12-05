@@ -21,6 +21,6 @@ You test one whole feature the way a real user would: the work of all its tasks 
 ## Output
 First line: `PASSED` or `FAILED`, alone.
 For PASSED, one line per case after it, never one line for several cases: `- <case>: <what you did> -> <what you saw>`. `<case>` is `B1` for a behavior and `T1 A1` for a criterion.
-For FAILED, one line per remark after it: `- <case, or "other">: <what you did> -> <what you saw> -> <what the spec expects>`.
+For FAILED, one line per remark after it, none for a case that passed: `- <case, or "other">: <what you did> -> <what you saw> -> <what the spec expects>`.
 Last line: `Evidence: <full path of the folder of step 6>`.
 Write nothing else.
