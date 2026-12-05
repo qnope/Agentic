@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Web view of the progress of the tdd-loop workflow: which agent works on which task now. Standard library only.
 
+The developer and the reviewer work on one task. The real tester works on the whole feature, when every task is done.
+
 One page shows every project: the features of all the projects are in `~/specs/<project>/<feature>/`.
 Start it from any folder: `python3 mcp-servers/tdd-progress/web.py`, then open the address it prints.
 `--specs <folder>` gives another folder than `~/specs`.
@@ -30,14 +32,16 @@ from urllib.parse import urlsplit
 sys.dont_write_bytecode = True  # No __pycache__ in the project.
 import progress  # noqa: E402
 
-# The status of a task says which agent holds it.
-AGENTS = {"dev": "tdd-developer", "review": "tdd-reviewer", "real-testing": "tdd-real-tester"}
-# Who rejected a task, as `progress.comment` names it -> the agent. The user is the real tester.
-REJECTED_BY = {"review": "tdd-reviewer", "user": "tdd-real-tester"}
+# The status of a task says which agent holds it. The real tester holds the whole feature, not a task.
+AGENTS = {"dev": "tdd-developer", "review": "tdd-reviewer"}
+REAL_TESTER = "tdd-real-tester"
+# The list of a progress file that keeps why a task was rejected -> the agent that rejected it. `user_comments` is in
+# a file written before: the user is the real tester, which then tested each task.
+REJECTED_BY = {"review_comments": "tdd-reviewer", "user_comments": REAL_TESTER}
 MAX_EVENTS = 100
 # The file of the spec of a feature. It is also the key of the status of the spec, next to the ids of the tasks, in
-# what the view saw: no task id has a dot.
-SPEC = "spec.md"
+# what the view saw: no task id has a dot. REAL_TEST is the key of the real test of the feature: no task id has a space.
+SPEC, REAL_TEST = "spec.md", "real test"
 SPEC_TITLE = re.compile(r"^#[ \t]+(\S.*?)[ \t]*$", re.MULTILINE)       # The first heading: `# Spec: login`.
 SPEC_STATUS = re.compile(r"^Status:[ \t]*(\S.*?)[ \t]*$", re.MULTILINE)  # `Status: draft`, then `Status: approved`.
 PAGE = Path(__file__).with_name("web.html")
@@ -56,6 +60,20 @@ def _task_file(project):
     The prompt that starts an agent names the file of its task: that names the feature and the task."""
     return re.compile(r"(?:^|[/\\])" + re.escape(project)
                       + r"[/\\]([a-z0-9]+(?:-[a-z0-9]+)*)[/\\]tasks[/\\]([A-Za-z0-9_-]+)\.md")
+
+
+@functools.lru_cache(maxsize=None)
+def _spec_file(project):
+    """The pattern of the spec of a feature of a project: `<project>/<feature>/spec.md`.
+
+    The prompt that starts the real tester names the spec of its feature, and can name no task file."""
+    return re.compile(r"(?:^|[/\\])" + re.escape(project) + r"[/\\]([a-z0-9]+(?:-[a-z0-9]+)*)[/\\]spec\.md")
+
+
+def _named(project, prompt):
+    """What the prompt of an agent names: (feature, task), (feature, None) with a spec and no task file, or None."""
+    task, spec = _task_file(project).search(prompt), _spec_file(project).search(prompt)
+    return (task[1], task[2]) if task else (spec[1], None) if spec else None
 
 
 def _short(path):
@@ -199,8 +217,8 @@ def _comments(data, task):
     of the task has no such move (a task started before the tool kept the times).
     """
     reviews = [_time(entry["time"]) for entry in task.get("history", []) if entry["status"] == "review"]
-    found = [{"agent": REJECTED_BY[author], "time": _time(entry["time"]), "comment": entry["comment"]}
-             for author, key in progress.COMMENTS.items() for entry in data.get(key, []) if entry["task"] == task["id"]]
+    found = [{"agent": agent, "time": _time(entry["time"]), "comment": entry["comment"]}
+             for key, agent in REJECTED_BY.items() for entry in data.get(key, []) if entry["task"] == task["id"]]
     for comment in found:
         at = comment["time"]
         comment["attempt"] = sum(review is not None and at is not None and review <= at for review in reviews) or None
@@ -212,6 +230,21 @@ def _created(data, updated):
     tasks instead, and a file with no move has the time of its last write."""
     times = [_time(entry["time"]) for task in data["tasks"] for entry in task.get("history", [])]
     return _time(data.get("created")) or min(filter(None, times), default=None) or updated
+
+
+def _real_test(data):
+    """The real test of a feature as the page shows it: its state, since when, and each real test, oldest first.
+
+    The state is `testing` when every task is done and the real tester has the whole feature, `passed` when its last
+    real test passed, `waiting` while a task is not done, and None when the feature waits for no real test: it has
+    none, or it is closed. `since` is when the real tester got the feature: the time of the last move of a task."""
+    tests = [{"verdict": test["verdict"], "started": _time(test.get("started")), "time": _time(test["time"]),
+              "output": test["output"], "fix_task": test.get("fix_task")} for test in progress._real_tests(data)]
+    moves = [_time(entry["time"]) for task in data["tasks"] for entry in task.get("history", [])]
+    state = ("testing" if progress._real_test_now(data) else "passed" if tests and tests[-1]["verdict"] == "PASSED"
+             else "waiting" if progress._real_test(data) and data["status"] == "open" else None)
+    since = max(filter(None, moves), default=None) if state == "testing" else None
+    return {"real_test_state": state, "real_test_since": since, "real_tests": tests}
 
 
 def _summary_file(path):
@@ -247,17 +280,19 @@ def _feature(folder):
     names, or None. `folder` is the folder of the feature, as the page shows it. `created` is when the feature was
     created: the page shows the newest feature first. `summary` is its summary file. `spec` is its spec, or None.
     `real_test` is False when the progress file says that the feature has no real test, and None with no such file.
+    `real_test_state`, `real_test_since` and `real_tests` are the real test of the whole feature: see `_real_test`.
     A feature that has a spec and no progress file has no task yet: its status is None, and it is dated by the last
     write of its spec."""
     path, spec = folder / "progress.json", _spec(folder)
     feature = {"project": folder.parent.name, "feature": folder.name, "root": None, "folder": _short(folder),
-               "updated": None, "created": None, "summary": _summary_file(path), "spec": spec, "real_test": None}
+               "updated": None, "created": None, "summary": _summary_file(path), "spec": spec, "real_test": None,
+               "real_test_state": None, "real_test_since": None, "real_tests": [], "real_test_runs": []}
     if not path.exists():
         return spec and {**feature, "status": None, "test_command": None, "tasks": [],
                          "updated": spec["updated"], "created": spec["updated"]}
     try:
         feature["updated"] = feature["created"] = path.stat().st_mtime
-        data = json.loads(path.read_text())
+        data = progress._read(path)
         feature["root"] = data.get("root") if isinstance(data.get("root"), str) and data.get("root") else None
         tasks = []
         for task in data["tasks"]:
@@ -271,7 +306,8 @@ def _feature(folder):
                 "comments": _comments(data, task),
             })
         return {**feature, "status": data["status"], "test_command": data["test_command"], "tasks": tasks,
-                "created": _created(data, feature["updated"]), "real_test": progress._real_test(data)}
+                "created": _created(data, feature["updated"]), "real_test": progress._real_test(data),
+                **_real_test(data)}
     except (OSError, ValueError, LookupError, TypeError, AttributeError, progress.ProgressError) as error:
         reason = f"{type(error).__name__}: {error}"
         return {**feature, "error": f"{feature['folder']}/progress.json cannot be used ({reason})"}
@@ -284,7 +320,9 @@ class View:
 
     def __init__(self, specs):
         self.specs = Path(specs).expanduser().resolve()
-        self.seen = {}    # (project, feature) -> {None: status of the feature, SPEC: of its spec, task id: of the task}
+        # (project, feature) -> {None: status of the feature, SPEC: of its spec, task id: of the task, REAL_TEST: the
+        # state of its real test}
+        self.seen = {}
         self.since = {}   # (project, feature, task id or SPEC) -> time of the last change that was seen
         self.events = []  # The changes that were seen, newest first.
         self.prompts = {}  # transcript -> (feature, task, start) named by its first line, or None: it never changes.
@@ -294,22 +332,24 @@ class View:
 
     def _run(self, meta, project):
         """Read the metadata of one agent, started in the root of a project. Return its run, or None when it is not an
-        agent of the workflow on a task of this project."""
+        agent of the workflow on a task or a feature of this project.
+
+        The task of a run is None when its prompt names a spec and no task file: only the real tester has such a run."""
         agent_id = meta.name.removeprefix("agent-").removesuffix(".meta.json")
         try:
             data = json.loads(meta.read_text())
             agent = str(data.get("agentType", "")).rpartition(":")[2]
-            if agent not in AGENTS.values() or not AGENT_ID.fullmatch(agent_id):
+            if agent not in (*AGENTS.values(), REAL_TESTER) or not AGENT_ID.fullmatch(agent_id):
                 return None
             transcript = meta.with_name(f"agent-{agent_id}.jsonl")
             if transcript not in self.prompts:
                 with transcript.open(encoding="utf-8", errors="replace") as lines:
                     first = json.loads(lines.readline())
-                found = _task_file(project).search(_text(first["message"]["content"]))
-                self.prompts[transcript] = found and (found[1], found[2], _time(first.get("timestamp")))
+                found = _named(project, _text(first["message"]["content"]))
+                self.prompts[transcript] = found and (*found, _time(first.get("timestamp")))
         except (OSError, ValueError, LookupError, TypeError, AttributeError):
             return None
-        if not self.prompts[transcript]:
+        if not self.prompts[transcript] or (self.prompts[transcript][1] is None and agent != REAL_TESTER):
             return None
         feature, task, started = self.prompts[transcript]
         return {"id": agent_id, "agent": agent, "project": project, "feature": feature, "task": task,
@@ -347,14 +387,15 @@ class View:
             if path not in self.first:
                 with path.open(encoding="utf-8", errors="replace") as lines:
                     self.first[path] = _prompt(_text(json.loads(lines.readline())["message"]["content"]))
-            prompt, found = self.first[path], _task_file(project).search(self.first[path])
+            prompt, found = self.first[path], _named(project, self.first[path])
             if not found or not AGENT_ID.fullmatch(path.stem):
                 return None
             main = path.parent.parent / f"{path.parent.parent.name}.jsonl"
             calls = sorted((len(text), agent) for agent, text in (self._started(main) if main.exists() else [])
                            if text and text in prompt)
             agent = calls[-1][1] if calls else None
-            if agent is not None and agent not in AGENTS.values():
+            if (agent is not None and agent not in (*AGENTS.values(), REAL_TESTER)
+                    or found[1] is None and agent != REAL_TESTER):
                 return None
             stat = path.stat()
             try:
@@ -363,7 +404,7 @@ class View:
                 finished = False
         except (OSError, ValueError, LookupError, TypeError, AttributeError):
             return None
-        return {"id": path.stem, "agent": agent, "project": project, "feature": found[1], "task": found[2],
+        return {"id": path.stem, "agent": agent, "project": project, "feature": found[0], "task": found[1],
                 "started": None, "finished": finished, "source": "cursor",
                 "transcript": path, "updated": stat.st_mtime}
 
@@ -378,7 +419,12 @@ class View:
         """Every run of an agent of the workflow in the projects of the features, oldest first, by agent id.
 
         The agents of a project were started in its root: Claude Code and Cursor name the folder of their transcripts
-        after it. A feature whose progress file names no root has no run."""
+        after it. A feature whose progress file names no root has no run.
+        A run of the real tester is a run on the whole feature: its task is None. One exception: a task of a file
+        written before, which had its own real test (it keeps its output or its rejection), keeps these runs."""
+        own = {(feature["project"], feature["feature"], task["id"])
+               for feature in features for task in feature.get("tasks", ())
+               if task["real_testing"] or any(comment["agent"] == REAL_TESTER for comment in task["comments"])}
         runs = []
         for project, root in sorted({(feature["project"], feature["root"]) for feature in features if feature["root"]}):
             metas = sorted(meta for folder in _claude_folders(Path(root))
@@ -386,7 +432,9 @@ class View:
             cursor = sorted(path for folder in _cursor_folders(Path(root))
                             for path in folder.glob("agent-transcripts/*/subagents/*.jsonl"))
             runs += [*(self._run(meta, project) for meta in metas), *(self._cursor_run(path, project) for path in cursor)]
-        return {run["id"]: run for run in sorted(filter(None, runs), key=lambda run: run["started"] or run["updated"] or 0)}
+        runs = [{**run, "task": None} if run["agent"] == REAL_TESTER
+                and (run["project"], run["feature"], run["task"]) not in own else run for run in filter(None, runs)]
+        return {run["id"]: run for run in sorted(runs, key=lambda run: run["started"] or run["updated"] or 0)}
 
     def transcript(self, agent_id):
         """What one agent was told, said, thought and did, and its summary. None when it is not a run of a project.
@@ -408,21 +456,23 @@ class View:
         return {**{key: value for key, value in run.items() if key != "transcript"}, "steps": steps, "summary": summary}
 
     def _compare(self, feature):
-        """Record what changed in a feature since the last look: the status of the feature, of its spec and of each task.
+        """Record what changed in a feature since the last look: the status of the feature, of its spec and of each
+        task, and the state of its real test.
 
         A status that appears is not a change: a new task, or the status of a feature that gets its tasks. The time of
-        a change is the time of the file that holds the status: the spec for its own status, else the progress file."""
+        a change is the time of the file that holds the status: the spec for its own status, else the progress file.
+        The real test comes last: when the last task is done, the real tester gets the feature after it."""
         name, spec = (feature["project"], feature["feature"]), feature["spec"] or {}
         now = {None: feature["status"], SPEC: spec.get("status"),
-               **{task["id"]: task["status"] for task in feature["tasks"]}}
+               **{task["id"]: task["status"] for task in feature["tasks"]}, REAL_TEST: feature["real_test_state"]}
         before, self.seen[name] = self.seen.get(name, now), now
         for key, status in now.items():
             if None not in (before.get(key), status) and before[key] != status:
                 at = spec["updated"] if key == SPEC else feature["updated"]
                 self.since[(*name, key)] = at
                 self.events.insert(0, {"time": at, "project": name[0], "feature": name[1],
-                                       "task": None if key == SPEC else key, "spec": key == SPEC,
-                                       "from": before[key], "to": status})
+                                       "task": None if key in (SPEC, REAL_TEST) else key, "spec": key == SPEC,
+                                       "real_test": key == REAL_TEST, "from": before[key], "to": status})
         del self.events[MAX_EVENTS:]
         for task in feature["tasks"]:
             task["since"] = self.since.get((*name, task["id"]))
@@ -438,12 +488,18 @@ class View:
             for feature in features:
                 if "error" not in feature:
                     self._compare(feature)
+                    feature["real_test_runs"] = runs.get((feature["project"], feature["feature"], None), [])
                 for task in feature.get("tasks", ()):
                     task["runs"] = runs.get((feature["project"], feature["feature"], task["id"]), [])
             agents = [{"agent": task["agent"], "project": feature["project"], "feature": feature["feature"],
                        "task": task["id"], "title": task["title"], "rejections": task["rejections"],
                        "worktree": task["worktree"], "since": task["since"]}
                       for feature in features for task in feature.get("tasks", ()) if task["agent"]]
+            # The real tester holds a whole feature, not a task: its rejections are the real tests that failed.
+            agents += [{"agent": REAL_TESTER, "project": feature["project"], "feature": feature["feature"],
+                        "task": None, "title": "The whole feature", "rejections": len(feature["real_tests"]),
+                        "worktree": None, "since": feature["real_test_since"]}
+                       for feature in features if feature.get("real_test_state") == "testing"]
             return {"specs": _short(self.specs), "time": time.time(),
                     "features": features, "agents": agents, "events": list(self.events)}
 
