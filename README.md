@@ -106,7 +106,7 @@ The tests of the scripts: `python3 -m unittest test_install`.
 
 | Situation | What the hook does |
 |---|---|
-| A started feature has a task that is not `done`, or its test command fails | It blocks the stop. Its message lists the problems, then tells the agent to continue the skill `tdd-implement` where it stopped: call `progress_next`, then go on from the status of each task. A task in `real-testing` goes on with the real test: it is not developed again. |
+| A started feature has a task that is not `done`, its real test has not passed, or its test command fails | It blocks the stop. Its message lists the problems, then tells the agent to continue the skill `tdd-implement` where it stopped: call `progress_next`, then go on from what it says: the status of each task, or the real test of the whole feature. |
 | An agent works in the background (the developer, the reviewer or the real tester) | It allows the stop and prints nothing: the main agent only waits. The end of the agent wakes the main agent, and the hook runs again when the main agent wants to stop. |
 | The hook blocked the stop just before (`stop_hook_active`) | It allows the stop. This prevents an endless block. |
 | Every started feature is finished and its tests pass | It allows the stop. |

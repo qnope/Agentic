@@ -308,7 +308,7 @@ def _exclusive(operation):
 
 def _has_company(data, task):
     """True when another task is in progress or can start: the task can run at the same time as it."""
-    return any(other is not task and (other["status"] in ("dev", "review", "real-testing")
+    return any(other is not task and (other["status"] in ("dev", "review")
                                       or other["status"] == "new" and not _unfinished_dependencies(data, other))
                for other in data["tasks"])
 
