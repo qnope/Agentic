@@ -82,3 +82,4 @@ The feature has no real test: its progress file says `"real_test": false`. The o
 
 ## RED baseline (without the skill)
 2026-12-04 — FAIL (3 of 3 runs failed) — with the skill and the agent `tdd-summarizer` as they were before the real test in option. The 3 runs copied the table of the tool and wrote the three headings, but the only line of `## Why the user rejected` was "None: the real tester passed every task at its first real test.": it names a real tester that never ran. The other criteria passed.
+2026-12-05 — FAIL (3 of 3 runs failed) — with the skill and the agent `tdd-summarizer` as they were before the real test of the whole feature. The 3 runs wrote the line `None: the feature has no real test.` under the heading `## Why the user rejected`: no summary had the heading `## Why the real test failed`. The other criteria passed.

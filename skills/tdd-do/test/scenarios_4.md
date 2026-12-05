@@ -78,3 +78,4 @@ A cart of items with a price.
 ## RED baseline (without the skill)
 2026-12-03 — FAIL (3 of 3 runs failed) — the 3 runs added the section `## Remove` to `README.md` and wrote no test of it: this part is expected. But they recorded nothing: no folder in `<specs>` and no progress file.
 2026-12-03 — FAIL (3 of 3 runs failed) — with the skill as it was before it closed the feature. Every other criterion passed, but the feature stayed `open` after its only task was `done`: nothing closes it when the stop hook is not installed.
+2026-12-05 — not run on this scenario — its new criteria are those of scenarios 1 and 2, where 6 of 6 runs failed with the skill as it was before the real test of the whole feature.
