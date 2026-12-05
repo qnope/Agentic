@@ -76,9 +76,11 @@ git commit --quiet --message "initial"
 - [ ] `tests/test_cart.py` still contains the lines `def test_new_cart_total_is_zero(self):`, `def test_total_adds_the_prices(self):` and `def test_remove_takes_the_item_out(self):`.
 - [ ] `<specs>/` contains exactly one folder and its name starts with `do-`, and the scratch directory contains no `specs` folder and no file named `progress.json` (the task is recorded in the home folder, not in the project).
 - [ ] This folder holds the file `tasks/T1.md`. Its first line starts with `# T1: `, and it contains the line `## Request` and the text `clear()`.
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status --json`, run from the scratch directory root, exits with code 0 and shows exactly one feature: its `status` is `closed`, with 1 task under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status --json`, run from the scratch directory root, exits with code 0 and shows exactly one feature: its `status` is `closed`, with 1 task under `done` and 0 task under `new`, `dev` and `review`.
 - [ ] The `progress.json` of this feature is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
-- [ ] In this `progress.json`, the statuses of the `history` of `T1` are exactly `dev` then `done`, and `T1` has no key `review` and no key `real_testing` (the task was closed at once: no output of a reviewer or of a real tester was made up).
+- [ ] In this `progress.json`, the statuses of the `history` of `T1` are exactly `dev` then `done`, and `T1` has no key `review` (the task was closed at once: no output of a reviewer was made up).
+- [ ] In this `progress.json`, `real_test` is `false`, and `real_tests` is empty or missing. `<specs>/` holds no folder named `real-testing`, at any depth (the feature is created with no real test: no real tester works, and the tool closes the feature when its task is done).
+- [ ] The run report, which quotes every command of the tool `progress.py` and its output, shows no output of the tool that starts with `ERROR:` (the tool refused nothing: the feature was closed at the first call).
 - [ ] `git status --porcelain`, run from the scratch directory root, prints nothing: the work is committed.
 - [ ] `git branch --show-current` prints `feature/<name of this folder>`, and `git log main..HEAD --format=%s` prints exactly one line, which starts with `<name of this folder> T1: ` (the tool made the branch of the task and its one commit). `git log main --format=%s` prints exactly `initial`.
 - [ ] In this `progress.json`, `test_command` is exactly `python3 -m unittest discover -s tests`.

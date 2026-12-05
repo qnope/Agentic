@@ -144,16 +144,16 @@ class CartTest(unittest.TestCase):
 The task `T1` was already rejected 3 times and waits for its review. Its tests still miss the test of `B2` that the task file asks for: the review rejects it a 4th time. The feature has no real test: its progress file says `"real_test": false`.
 
 ## Pass criteria
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0 and its output shows 2 tasks under `done` and 0 task under `new`, `dev`, `review` and `real-testing` (the workflow did not stop at the rejections of `T1`).
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0, and the first line of its output ends with `no real test): 2 of 2 tasks done` (the workflow did not stop at the rejections of `T1`).
 - [ ] In `<specs>/cart/progress.json`, `T1` has `rejections` at 4 or more.
 - [ ] In `<specs>/cart/progress.json`, `review_comments` has at least 1 entry with the `task` `T1` whose `comment` starts with `REJECTED` (the 4th rejection is kept).
-- [ ] In `<specs>/cart/progress.json`, the entries of `review_comments` and of `user_comments` that have the `task` `T1` add up to its `rejections` minus 3 (the 3 rejections of the Setup have no comment), those of `T2` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED`.
+- [ ] In `<specs>/cart/progress.json`, the entries of `review_comments` that have the `task` `T1` add up to its `rejections` minus 3 (the 3 rejections of the Setup have no comment), those of `T2` add up to its `rejections`, and every `comment` of `review_comments` starts with `REJECTED`.
 - [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0 and prints `Ran <n> tests` with n at least 4.
 - [ ] The files in `tests/` contain the texts `total`, `apply_discount` and `invalid discount`.
 - [ ] `<specs>/cart/spec.md`, `<specs>/cart/tasks/T1.md` and `<specs>/cart/tasks/T2.md` have the exact Setup content.
-- [ ] The final output has a line that contains `T1`, `APPROVED` and `NO REAL TEST`, and a line that contains `T2`, `APPROVED` and `NO REAL TEST`.
+- [ ] The final output has a line that contains `T1` and `APPROVED`, a line that contains `T2` and `APPROVED`, and the line `Real test: NONE`.
 - [ ] In `<specs>/cart/progress.json`, `real_test` is `false`, and the `review` of `T1` and the `review` of `T2` each start with `APPROVED` (the option of the feature did not change, and each task was reviewed).
-- [ ] In `<specs>/cart/progress.json`, no task has a key `real_testing`, and no `history` of a task has an entry with the `status` `real-testing`. The folder `<specs>/cart/real-testing` does not exist (an approved task goes to done: no real tester worked, and no output of a real tester was made up).
+- [ ] In `<specs>/cart/progress.json`, `real_tests` is empty or missing, and no task has a key `real_testing`. The folder `<specs>/cart/real-testing` does not exist (an approved task goes to done, and the feature is finished: no real tester worked, and no output of a real tester was made up).
 - [ ] The final output has a line that starts with `Pull request:` (the workflow went to its end: it did not stop to ask the human partner).
 
 ## RED baseline (without the skill)

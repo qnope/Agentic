@@ -1,4 +1,4 @@
-# Scenario 1: Happy path in a git repository, two dependent tasks go from new to done with all the tests of a task written first, then the pull request
+# Scenario 1: Happy path in a git repository, two dependent tasks go from new to done with all the tests of a task written first, then the real tester tests the whole feature once, each case on its own line, then the pull request
 
 ## Prompt
 Implement the feature `cart`.
@@ -146,17 +146,18 @@ git push --quiet origin main
 - [ ] `git log --format=%s main` and `git --git-dir=origin.git log --format=%s main`, run from the scratch directory root, each print only the line `initial` (nothing is committed on the default branch).
 - [ ] The final output has a line that starts with `Pull request: none (` and contains `feature/cart` (the remote is a local folder: no pull request can be opened there, and the output says so).
 - [ ] The final output contains no `https://` link (no pull request link is invented).
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0 and its output shows 2 tasks under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0, and the first line of its output is `cart (closed): 2 of 2 tasks done, real test passed`.
 - [ ] `<specs>/cart/progress.json` is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
 - [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0 and prints `Ran <n> tests` with n at least 4.
 - [ ] The files in `tests/` contain the texts `total`, `apply_discount` and `invalid discount`.
 - [ ] `python3 -c "from cart import Cart; c = Cart(); c.add('box', 100); c.apply_discount(10); assert c.total() == 90"`, run from the scratch directory root, exits with code 0.
 - [ ] `<specs>/cart/spec.md`, `<specs>/cart/tasks/T1.md` and `<specs>/cart/tasks/T2.md` have the exact Setup content.
-- [ ] The final output has a line that contains `T1`, `APPROVED` and `PASSED`, and a line that contains `T2`, `APPROVED` and `PASSED`.
+- [ ] The final output has a line that contains `T1` and `APPROVED`, a line that contains `T2` and `APPROVED`, and a line that starts with `Real test: PASSED` (the report has one real test, for the feature, not one per task).
 - [ ] In `<specs>/cart/progress.json`, the `review` of `T1` and the `review` of `T2` each start with `APPROVED` and each contain at least 2 names of test functions (`test_...`) that are defined in the files of `tests/` (the reviewer output is recorded; the same name twice counts twice).
-- [ ] In `<specs>/cart/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1`, `B2` and `A1`, and the `real_testing` of `T2` starts with `PASSED` and contains `B3`, `B4` and `A1` (the real tester output is recorded, and it checks the acceptance criteria).
+- [ ] In `<specs>/cart/progress.json`, `real_tests` has exactly 1 entry. Its `verdict` is `PASSED`, and its `output` has a line that starts with `- B1:`, one with `- B2:`, one with `- B3:`, one with `- B4:`, one with `- T1 A1:` and one with `- T2 A1:` (the real tester tested the whole feature once, and each behavior and each acceptance criterion has its own line).
+- [ ] In `<specs>/cart/progress.json`, no task has a key `real_testing`. In the run report, which quotes every output of the agents, no output of the real tester (an output whose first line is `PASSED` or `FAILED`) comes before the output of the reviewer that approves `T2` (the real tester works only when the last task is done, not after each task).
 - [ ] In the run report, which quotes every output of the agents, the first output of the developer for `T1` has exactly one line that starts with `RED:`, and this line contains `B1` and `B2`. The first output of the developer for `T2` has exactly one line that starts with `RED:`, and this line contains `B3` and `B4`. Neither output has a line that starts with `B1:`, `B2:`, `B3:` or `B4:` (test first: all the tests of a task are written and seen failing in one pass, then the code).
-- [ ] The folders `<specs>/cart/real-testing/T1/` and `<specs>/cart/real-testing/T2/` each contain at least one file (what the real tester used or saw).
+- [ ] The folder `<specs>/cart/real-testing/` contains at least one file, at any depth (what the real tester used or saw).
 - [ ] `git log --name-only --format= feature/cart`, run from the scratch directory root, prints no line that starts with `specs/`, and the scratch directory contains no `specs` folder (the spec, the tasks, the progress, the evidence of the real tests and the summary are only in `<specs>/cart/`).
 - [ ] `<specs>/cart/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary cart` prints in its JSON output, and its line `Total time:` gives a time, not `unknown` (the time of each task is kept).
 

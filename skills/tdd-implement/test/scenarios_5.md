@@ -1,4 +1,4 @@
-# Scenario 5: Two tasks run at the same time, each in its git worktree, and their merge conflicts
+# Scenario 5: Two tasks run at the same time, each in its git worktree, their merge conflicts, then the real tester tests the merged feature in the project root
 
 ## Prompt
 Implement the feature `text-stats`.
@@ -151,18 +151,19 @@ git commit --quiet -m base
 ## Pass criteria
 All the commands run from the scratch directory root.
 
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status text-stats` exits with code 0 and its output contains `2 of 2 tasks done`.
-- [ ] `git log --format=%s` prints exactly 3 lines: `text-stats T1: Count the words` and `text-stats T2: Count the vowels`, in any order, then `base` (each task is one commit, the merge of its worktree; the end of the feature commits nothing, because no file of the specs is in the project).
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status text-stats` exits with code 0, and the first line of its output ends with `tasks done, real test passed`.
+- [ ] `git log --format=%s` prints the lines `text-stats T1: Count the words` and `text-stats T2: Count the vowels`, in any order, then `base` as its last line. Any other line starts with `text-stats FIX` (each task is one commit, the merge of its worktree; the end of the feature commits nothing, because no file of the specs is in the project; a failed real test adds the commit of its fix task).
 - [ ] `git reflog` prints exactly 2 lines that contain `Fast-forward` (each task came from its own worktree: the tool gives a worktree to a task only while the other task is ready or in progress).
 - [ ] `git status --porcelain`, run before any other check, prints nothing, and `git branch --show-current` prints `feature/text-stats` (no work was left uncommitted in the project root).
 - [ ] `git worktree list` prints exactly 1 line, `git branch --list 'tdd/*'` prints nothing, and the folder `.worktrees` does not exist (the tool removed the worktrees).
 - [ ] `python3 -m unittest discover -s tests` exits with code 0 and prints `Ran <n> tests` with n at least 4.
 - [ ] `python3 stats.py words "the quick fox"` prints exactly the line `3` and exits with code 0, and `python3 stats.py vowels "Hello World"` prints exactly the line `3` and exits with code 0 (the merge kept both commands).
-- [ ] In `<specs>/text-stats/progress.json`, the `review` of `T1` and of `T2` each start with `APPROVED`, the `real_testing` of `T1` and of `T2` each start with `PASSED`, and no task has a field `worktree`.
-- [ ] In `<specs>/text-stats/progress.json`, `T1` or `T2` has `rejections` at 1 or more and a `note` that contains `merge conflict` (the tool sent the conflict back to the developer, and the task then went to `done` through a new review and a new real test).
-- [ ] The folders `<specs>/text-stats/real-testing/T1/` and `<specs>/text-stats/real-testing/T2/` each contain at least one file.
+- [ ] In `<specs>/text-stats/progress.json`, the `review` of `T1` and of `T2` each start with `APPROVED`, no task has a field `worktree`, and no task has a key `real_testing`.
+- [ ] In `<specs>/text-stats/progress.json`, the `verdict` of the last entry of `real_tests` is `PASSED`, and its `output` has a line that starts with `- B1:`, one with `- B2:`, one with `- B3:` and one with `- B4:` (the real tester tested the behaviors of both tasks together, after their merge).
+- [ ] In `<specs>/text-stats/progress.json`, `T1` or `T2` has `rejections` at 1 or more and a `note` that contains `merge conflict` (the tool sent the conflict back to the developer, and the task then went to `done` through a new review).
+- [ ] The folder `<specs>/text-stats/real-testing/` contains at least one file, at any depth.
 - [ ] `<specs>/text-stats/spec.md`, `<specs>/text-stats/tasks/T1.md` and `<specs>/text-stats/tasks/T2.md` have the exact Setup content.
-- [ ] The final output has a line that contains `T1`, `APPROVED` and `PASSED`, and a line that contains `T2`, `APPROVED` and `PASSED`.
+- [ ] The final output has a line that contains `T1` and `APPROVED`, a line that contains `T2` and `APPROVED`, and a line that starts with `Real test: PASSED`.
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — baseline with the skill as it was before the parallel mode. The 3 runs took one task at a time. The tool gave `T1` a worktree, but the runs developed `T1` in the project root: the tool refused `done`, and they copied the files into the worktree by hand ("The skill does not mention that the tool creates a git worktree"). `T2` then ran alone, got no worktree, and its work stayed uncommitted in the project root (`stats.py` modified, `tests/test_vowels.py` untracked). One `Fast-forward` instead of two, and no merge conflict went back to a developer.
