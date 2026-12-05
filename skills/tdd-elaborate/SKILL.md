@@ -52,7 +52,7 @@ Only the human partner approves.
 ## Real test
 
 ```
-Q<number>: Does this feature get a real test? An agent then uses the result of each task like a real user, after its review.
+Q<number>: Does this feature get a real test? An agent then uses the whole feature like a real user, once, when every task is done.
 a) Yes (recommended)
 b) No
 ```

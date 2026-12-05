@@ -12,7 +12,7 @@ If the request is not a task to do (a question, an explanation): do not use this
 
 ## Steps
 1. Record the task. `<feature>` is `do-` then a short kebab-case name of the task (example: `do-cart-clear`). Write `~/specs/<project>/<feature>/tasks/T1.md` in exactly the format of the section "Files". `<project>` is the name of the folder of the project root alone, the last part of its path: `shop` for the project `/home/me/work/shop`, never `work-shop`. This file is in the home folder of the user: never write it in the project.
-2. Create the progress file: call the tool `progress_create` of the MCP server `tdd-progress` with the feature `<feature>`, the test command and the task `T1`.
+2. Create the progress file: call the tool `progress_create` of the MCP server `tdd-progress` with the feature `<feature>`, the test command, the task `T1` and `real_test` at `false`. Why: the tool closes a feature that has a real test only when its real test has passed.
 3. Start the task: call `progress_update` with the status `dev`. Why: the web view shows the task at work while you do it.
 4. Do the whole task yourself, test first.
    - For each change of what the code does: write its test, run the test command and see this test fail, then write the code until every test passes.
@@ -42,7 +42,7 @@ In steps 2, 3, 5 and 6:
 Command line, without the tools:
 
 ```
-echo '[{"id": "T1", "title": "<title>", "depends_on": []}]' | python3 mcp-servers/tdd-progress/progress.py create <feature> --test-command "<test command>"
+echo '[{"id": "T1", "title": "<title>", "depends_on": []}]' | python3 mcp-servers/tdd-progress/progress.py create <feature> --test-command "<test command>" --no-real-test
 python3 mcp-servers/tdd-progress/progress.py update <feature> T1 dev
 python3 mcp-servers/tdd-progress/progress.py close-task <feature> T1 "<note>"
 python3 mcp-servers/tdd-progress/progress.py close-feature <feature>

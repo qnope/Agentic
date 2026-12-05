@@ -19,7 +19,7 @@ The folder of the feature is `~/specs/<project>/<feature>/`: `<project>` is the 
    - If a task is above 60 minutes (the time the human partner would need to write its tests and its code by hand): split it into tasks that each give a feature that works from end to end, each with its own files.
    - If one behavior alone is above 60 minutes: write no file. Name the behavior, say that a task is 60 minutes at most, ask the human partner to split the behavior in the spec, and stop.
 3. Check the split:
-   - Never split a part into several tasks, unless it is above 60 minutes. Why: each task gets its own review and real test, and the developer writes the tests of all the behaviors of a task in one pass.
+   - Never split a part into several tasks, unless it is above 60 minutes. Why: each task gets its own review, and the developer writes the tests of all the behaviors of a task in one pass.
    - Every behavior of the spec (`B1`, `B2`, ...) is in exactly one task.
    - Two tasks that can run at the same time (neither depends on the other, even through other tasks) have no file in common. Why: their worktrees are merged one after the other, and a file that both change gives a merge conflict.
    - Task ids are `T1`, `T2`, ... in the order of development.
