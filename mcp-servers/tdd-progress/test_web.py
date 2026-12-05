@@ -29,7 +29,7 @@ REVIEW = "APPROVED\n- test_rejects_empty_password"
 REAL_TEST = "PASSED\n- B1: ran the program with an empty password -> it printed 'password required'"
 REMARKS = "REJECTED\n- B1: no test gives an empty password"
 FAILED = "FAILED\n- B1: ran the program with an empty password -> it logged in"
-NOTES = {"real-testing": REVIEW, "done": REAL_TEST}
+NOTES = {"done": REVIEW}
 ADDRESS = r"http://127\.0\.0\.1:\d+/"
 PROMPT_TIME = "2026-11-30T23:22:38.500Z"  # 1796080958.5 seconds
 
@@ -88,6 +88,27 @@ class Base(unittest.TestCase):
     def prompt(self):
         """The prompt that starts an agent on the task T1 of the feature login: it names the task file."""
         return f"Task file: {self.specs}/login/tasks/T1.md\nSpec: {self.specs}/login/spec.md\nTest command: run-tests"
+
+    @property
+    def feature_prompt(self):
+        """The prompt that starts the real tester on the whole feature login: it names the spec and every task file."""
+        files = "".join(f"\n- {self.specs}/login/tasks/{task['id']}.md" for task in TASKS)
+        return f"Spec: {self.specs}/login/spec.md\nTask files:{files}\nFolder: {self.specs}/login"
+
+    def finish(self, *task_ids, feature="login"):
+        for task_id in task_ids:
+            self.move(task_id, "dev", "review", "done", feature=feature)
+
+    def real_test(self, output=REAL_TEST, feature="login"):
+        """Give the output of the real tester for the whole feature."""
+        return progress.real_test_result(self.root, feature, output)
+
+    def stored(self, change, feature="login"):
+        """Change the progress file of a feature by hand, as a file written before."""
+        file = self.specs / feature / "progress.json"
+        data = json.loads(file.read_text())
+        change(data)
+        file.write_text(json.dumps(data))
 
     def project(self, name):
         """Another project root, with the feature login."""
@@ -166,24 +187,80 @@ class SnapshotTest(Base):
         self.create()
         self.move("T1", "dev")
         self.move("T2", "dev", "review")
-        self.move("T3", "dev", "review", "real-testing")
-        agents = self.view.snapshot()["agents"]
-        self.assertEqual([(a["agent"], a["feature"], a["task"], a["title"]) for a in agents], [
+        self.finish("T3")
+        snapshot = self.view.snapshot()
+        self.assertEqual([(a["agent"], a["feature"], a["task"], a["title"]) for a in snapshot["agents"]], [
             ("tdd-developer", "login", "T1", "Reject an empty password"),
             ("tdd-reviewer", "login", "T2", "Hash the password"),
-            ("tdd-real-tester", "login", "T3", "Lock after 3 failures"),
         ])
+        self.assertEqual((snapshot["features"][0]["real_test_state"], snapshot["features"][0]["real_tests"]),
+                         ("waiting", []))
+
+    def test_the_real_tester_works_on_the_whole_feature_when_every_task_is_done(self):
+        self.create(tasks=TASKS[:2])
+        times = iter(f"2026-12-01T10:{minute:02d}:00Z" for minute in range(60))
+        with patch.object(progress, "_now", side_effect=lambda: next(times)):
+            self.finish("T1", "T2")  # The last task is done at 10:05.
+            snapshot = self.view.snapshot()
+            done = web._time("2026-12-01T10:05:00Z")
+            self.assertEqual(snapshot["agents"], [
+                {"agent": "tdd-real-tester", "project": self.root.name, "feature": "login", "task": None,
+                 "title": "The whole feature", "rejections": 0, "worktree": None, "since": done}])
+            feature = snapshot["features"][0]
+            self.assertEqual((feature["real_test_state"], feature["real_test_since"], feature["real_tests"]),
+                             ("testing", done, []))
+            self.real_test(FAILED)  # At 10:06.
+            snapshot = self.view.snapshot()
+            feature = snapshot["features"][0]
+            self.assertEqual((snapshot["agents"], feature["real_test_state"], feature["real_test_since"]),
+                             ([], "waiting", None))
+            self.assertEqual(feature["real_tests"], [
+                {"verdict": "FAILED", "started": done, "time": web._time("2026-12-01T10:06:00Z"), "output": FAILED,
+                 "fix_task": "FIX1"}])
+            self.assertEqual([(task["id"], task["state"]) for task in feature["tasks"]],
+                             [("T1", "done"), ("T2", "done"), ("FIX1", "ready")])
+            self.finish("FIX1")  # Done at 10:09.
+            agent = self.view.snapshot()["agents"][0]
+            self.assertEqual((agent["agent"], agent["task"], agent["rejections"], agent["since"]),
+                             ("tdd-real-tester", None, 1, web._time("2026-12-01T10:09:00Z")))
+            self.real_test()  # At 10:10.
+        snapshot = self.view.snapshot()
+        feature = snapshot["features"][0]
+        self.assertEqual((snapshot["agents"], feature["real_test_state"]), ([], "passed"))
+        self.assertEqual([(test["verdict"], test["fix_task"], test["output"]) for test in feature["real_tests"]],
+                         [("FAILED", "FIX1", FAILED), ("PASSED", None, REAL_TEST)])
+
+    def test_a_feature_with_no_real_test_or_a_closed_one_waits_for_no_real_test(self):
+        self.create(tasks=TASKS[:1], real_test=False)
+        self.create("signup", TASKS[:1])
+        self.spec("export")
+        self.finish("T1")
+        self.finish("T1", feature="signup")
+        self.stored(lambda data: data.update(status="closed"), "signup")  # Closed before the real test of a feature.
+        snapshot = self.view.snapshot()
+        self.assertEqual({f["feature"]: (f["real_test_state"], f["real_tests"]) for f in snapshot["features"]},
+                         {"login": (None, []), "signup": (None, []), "export": (None, [])})
+        self.assertEqual(snapshot["agents"], [])
 
     def test_gives_the_state_of_each_task(self):
         self.create()
-        self.move("T1", "dev", "review", "real-testing", "done")
+        self.finish("T1")
         self.move("T2", "dev", "review", "dev")
         tasks = self.tasks()
         self.assertEqual({task_id: (task["state"], task["agent"]) for task_id, task in tasks.items()}, {
             "T1": ("done", None), "T2": ("dev", "tdd-developer"), "T3": ("ready", None), "T4": ("waiting", None)})
         self.assertEqual((tasks["T3"]["waiting_for"], tasks["T4"]["waiting_for"]), ([], ["T3"]))
-        self.assertEqual((tasks["T1"]["review"], tasks["T1"]["real_testing"]), (REVIEW, REAL_TEST))
+        self.assertEqual((tasks["T1"]["review"], tasks["T1"]["real_testing"]), (REVIEW, ""))
         self.assertEqual((tasks["T2"]["rejections"], tasks["T2"]["note"]), (1, REMARKS))
+
+    def test_a_task_that_a_file_written_before_left_in_real_testing_waits_for_its_review(self):
+        self.create()
+        self.move("T1", "dev", "review")
+        self.stored(lambda data: data["tasks"][0].update(status="real-testing"))
+        snapshot = self.view.snapshot()
+        task = snapshot["features"][0]["tasks"][0]
+        self.assertEqual((task["status"], task["state"], task["agent"]), ("review", "review", "tdd-reviewer"))
+        self.assertEqual([agent["agent"] for agent in snapshot["agents"]], ["tdd-reviewer"])
 
     def test_says_which_feature_has_no_real_test(self):
         self.create()
@@ -212,17 +289,26 @@ class SnapshotTest(Base):
         self.create()
         times = iter(f"2026-12-01T10:{minute:02d}:00Z" for minute in range(60))
         with patch.object(progress, "_now", side_effect=lambda: next(times)):
-            self.move("T1", "dev", "review", "real-testing")  # Attempt 1: the real tester rejects it at 10:03.
-            progress.comment(self.root, "login", "T1", "user", FAILED)
-            self.move("T1", "dev", "review")  # Attempt 2: the reviewer rejects it at 10:06.
-            progress.comment(self.root, "login", "T1", "review", REMARKS)
+            self.move("T1", "dev", "review")  # Attempt 1: the reviewer rejects it at 10:02.
+            progress.comment(self.root, "login", "T1", REMARKS)
+            self.move("T1", "dev", "review")  # Attempt 2: the reviewer rejects it at 10:05.
+            progress.comment(self.root, "login", "T1", "REJECTED\n- B1: the test checks nothing")
             self.move("T1", "dev")
             self.move("T2", "dev")
         tasks = self.tasks()
         self.assertEqual(tasks["T1"]["comments"], [
-            {"agent": "tdd-real-tester", "attempt": 1, "time": web._time("2026-12-01T10:03:00Z"), "comment": FAILED},
-            {"agent": "tdd-reviewer", "attempt": 2, "time": web._time("2026-12-01T10:06:00Z"), "comment": REMARKS}])
+            {"agent": "tdd-reviewer", "attempt": 1, "time": web._time("2026-12-01T10:02:00Z"), "comment": REMARKS},
+            {"agent": "tdd-reviewer", "attempt": 2, "time": web._time("2026-12-01T10:05:00Z"),
+             "comment": "REJECTED\n- B1: the test checks nothing"}])
         self.assertEqual(tasks["T2"]["comments"], [])
+
+    def test_a_file_written_before_keeps_why_the_real_tester_rejected_a_task(self):
+        self.create()
+        self.move("T1", "dev", "review")
+        self.stored(lambda data: data.update(user_comments=[
+            {"task": "T1", "time": "2026-12-01T10:03:00Z", "comment": FAILED}]))
+        self.assertEqual(self.tasks()["T1"]["comments"], [
+            {"agent": "tdd-real-tester", "attempt": None, "time": web._time("2026-12-01T10:03:00Z"), "comment": FAILED}])
 
     def test_a_comment_whose_task_has_no_history_has_no_attempt(self):
         task = {"id": "T1", "title": "Reject an empty password", "file": "tasks/T1.md", "depends_on": [],
@@ -267,7 +353,8 @@ class SnapshotTest(Base):
     def test_gives_every_feature_with_its_status_and_the_time_of_its_last_change(self):
         self.create()
         self.create("signup", [TASKS[0]])
-        self.move("T1", "dev", "review", "real-testing", "done", feature="signup")
+        self.finish("T1", feature="signup")
+        self.real_test(feature="signup")
         with patch.object(progress, "run_tests", return_value=(0, "all green")):
             self.assertEqual(progress.verify(self.root), [])
         snapshot = self.view.snapshot()
@@ -401,7 +488,7 @@ class SnapshotTest(Base):
         self.spec(status="approved")
         os.utime(file, (1796000000, 1796000000))
         approval = {"time": 1796000000, "project": self.root.name, "feature": "login", "task": None, "spec": True,
-                    "from": "draft", "to": "approved"}
+                    "real_test": False, "from": "draft", "to": "approved"}
         self.assertEqual(self.view.snapshot()["events"], [approval])
         self.create()  # The plan gives the feature its status and its tasks: a status that appears is not a change.
         self.assertEqual(self.view.snapshot()["events"], [approval])
@@ -431,7 +518,7 @@ class SnapshotTest(Base):
         snapshot = self.view.snapshot()
         self.assertEqual(snapshot["events"], [
             {"time": self.changed(), "project": self.root.name, "feature": "login", "task": "T1", "spec": False,
-             "from": "new", "to": "dev"}])
+             "real_test": False, "from": "new", "to": "dev"}])
         self.assertEqual(snapshot["agents"][0]["since"], self.changed())
         self.assertEqual([task["since"] for task in snapshot["features"][0]["tasks"]], [self.changed(), None, None, None])
 
@@ -444,15 +531,23 @@ class SnapshotTest(Base):
     def test_events_are_newest_first_and_the_end_of_a_feature_is_one(self):
         self.create(tasks=[TASKS[0]])
         self.view.snapshot()
-        for status in ("dev", "review", "dev", "review", "real-testing", "done"):
+        for status in ("dev", "review", "dev", "review", "done"):
             self.move("T1", status)
             self.view.snapshot()
+        self.real_test(FAILED)
+        self.view.snapshot()
+        self.finish("FIX1")
+        self.view.snapshot()
+        self.real_test()
+        self.view.snapshot()
         with patch.object(progress, "run_tests", return_value=(0, "all green")):
             progress.verify(self.root)
         events = self.view.snapshot()["events"]
-        self.assertEqual([(event["task"], event["from"], event["to"]) for event in events], [
-            (None, "open", "closed"), ("T1", "real-testing", "done"), ("T1", "review", "real-testing"),
-            ("T1", "dev", "review"), ("T1", "review", "dev"), ("T1", "dev", "review"), ("T1", "new", "dev")])
+        self.assertEqual([(event["task"], event["real_test"], event["from"], event["to"]) for event in events], [
+            (None, False, "open", "closed"), (None, True, "testing", "passed"), (None, True, "waiting", "testing"),
+            ("FIX1", False, "new", "done"), (None, True, "testing", "waiting"), (None, True, "waiting", "testing"),
+            ("T1", False, "review", "done"), ("T1", False, "dev", "review"), ("T1", False, "review", "dev"),
+            ("T1", False, "dev", "review"), ("T1", False, "new", "dev")])
 
     def test_keeps_only_the_newest_events(self):
         self.create()
@@ -481,12 +576,38 @@ class ReasoningTest(Base):
         self.transcript("a2", "tdd-reviewer", f"Review the task. Task file: ~/specs/{name}/login/tasks/T1.md",
                         session="s2", finished=False, started="2026-11-30T23:30:00Z")
         self.transcript("a1", "tdd-developer", self.prompt)
-        self.transcript("a3", "tdd-real-tester", f"Task file: C:\\Users\\me\\specs\\{name}\\login\\tasks\\T2.md")
+        self.transcript("a3", "tdd-developer", f"Task file: C:\\Users\\me\\specs\\{name}\\login\\tasks\\T2.md")
         self.assertEqual(self.runs("T1"), [("a1", "tdd-developer", True), ("a2", "tdd-reviewer", False)])
-        self.assertEqual(self.runs("T2"), [("a3", "tdd-real-tester", True)])
+        self.assertEqual(self.runs("T2"), [("a3", "tdd-developer", True)])
         self.assertEqual(self.runs("T3"), [])
         first = self.view.snapshot()["features"][0]["tasks"][0]["runs"][0]
         self.assertEqual(first["started"], 1796080958.5)
+
+    def test_the_runs_of_the_real_tester_are_runs_of_the_whole_feature(self):
+        name = self.root.name
+        self.transcript("a2", "tdd-real-tester", f"Test the feature. Spec: ~/specs/{name}/login/spec.md",
+                        session="s2", finished=False, started="2026-11-30T23:30:00Z")
+        self.transcript("a1", "tdd-real-tester", self.feature_prompt)
+        self.transcript("a3", "tdd-developer", f"Fix the task. Spec: ~/specs/{name}/login/spec.md")
+        self.transcript("a4", "tdd-real-tester", f"Spec: ~/specs/{name}/signup/spec.md")
+        feature = self.feature(self.view.snapshot())
+        self.assertEqual([(run["id"], run["agent"], run["finished"]) for run in feature["real_test_runs"]],
+                         [("a1", "tdd-real-tester", True), ("a2", "tdd-real-tester", False)])
+        self.assertEqual([self.runs(task["id"]) for task in TASKS], [[], [], [], []])
+        run = self.view.transcript("a1")
+        self.assertEqual((run["feature"], run["task"], run["steps"][0]["text"]), ("login", None, self.feature_prompt))
+        self.assertIsNone(self.view.transcript("a3"))
+
+    def test_a_task_that_had_its_own_real_test_keeps_the_runs_of_its_real_tester(self):
+        self.finish("T1", "T2")
+        self.stored(lambda data: (data["tasks"][0].update(real_testing=REAL_TEST), data.update(user_comments=[
+            {"task": "T2", "time": "2026-12-01T10:03:00Z", "comment": FAILED}])))
+        for agent_id, task_id in (("a1", "T1"), ("a2", "T2"), ("a3", "T3")):
+            self.transcript(agent_id, "tdd-real-tester", f"Task file: {self.specs}/login/tasks/{task_id}.md")
+        self.assertEqual((self.runs("T1"), self.runs("T2"), self.runs("T3")),
+                         ([("a1", "tdd-real-tester", True)], [("a2", "tdd-real-tester", True)], []))
+        self.assertEqual([run["id"] for run in self.feature(self.view.snapshot())["real_test_runs"]], ["a3"])
+        self.assertEqual([self.view.transcript(agent_id)["task"] for agent_id in ("a1", "a3")], ["T1", None])
 
     def test_only_the_agents_of_the_workflow_in_this_project_are_runs(self):
         self.transcript("a1", "general-purpose", self.prompt)
@@ -565,10 +686,12 @@ class ReasoningTest(Base):
             {"a1": [said("user", f"<user_query>\n{reviewer}\n</user_query>"), said("assistant", "REJECTED")],
              "b2": [said("user", self.prompt), said("assistant", "Task: T1"), END],
              "c3": [said("user", f"Look at {self.specs}/login/tasks/T2.md"), END],
-             "d4": [said("user", f"Task file: {self.specs}/login/tasks/T3.md"), END]}, ages=["b2", "a1", "c3", "d4"])
+             "d4": [said("user", f"Task file: {self.specs}/login/tasks/T3.md"), END],
+             "e5": [said("user", f"Spec: {self.specs}/login/spec.md"), END]}, ages=["b2", "a1", "c3", "d4", "e5"])
         self.assertEqual(self.runs("T1"), [("b2", "tdd-developer", True), ("a1", "tdd-reviewer", False)])
         self.assertEqual(self.runs("T2"), [])
         self.assertEqual(self.runs("T3"), [("d4", None, True)])
+        self.assertEqual(self.feature(self.view.snapshot())["real_test_runs"], [])
 
     def test_a_cursor_project_is_found_by_its_path_or_by_the_workspace_file_of_its_folder(self):
         self.root = self.root / ".app.v2"
@@ -582,16 +705,18 @@ class ReasoningTest(Base):
         self.assertEqual(sorted(self.runs()), [("a1", "tdd-developer", False), ("b2", "tdd-developer", False)])
 
     def test_the_transcript_of_a_cursor_run_gives_what_the_agent_said_and_did(self):
-        self.cursor_transcripts([task_call("tdd-real-tester", self.prompt)], {"a1": [
-            said("user", f"<user_query>\n{self.prompt}\n</user_query>"),
+        prompt = f"Test the whole feature.\nSpec: {self.specs}/login/spec.md\nFolder: {self.specs}/login"
+        self.cursor_transcripts([task_call("tdd-real-tester", prompt)], {"a1": [
+            said("user", f"<user_query>\n{prompt}\n</user_query>"),
             said("assistant", "I run the program.", {"type": "tool_use", "name": "Shell", "input": {"command": "./login ''"}}),
             said("assistant", "PASSED"), END]})
         run = self.view.transcript("a1")
         self.assertEqual({key: run[key] for key in ("agent", "feature", "task", "finished", "source")},
-                         {"agent": "tdd-real-tester", "feature": "login", "task": "T1", "finished": True, "source": "cursor"})
+                         {"agent": "tdd-real-tester", "feature": "login", "task": None, "finished": True, "source": "cursor"})
         self.assertEqual([(step["kind"], step.get("text") or step.get("summary"), step["time"]) for step in run["steps"]],
-                         [("prompt", self.prompt, None), ("text", "I run the program.", None), ("tool", "./login ''", None),
+                         [("prompt", prompt, None), ("text", "I run the program.", None), ("tool", "./login ''", None),
                           ("text", "PASSED", None)])
+        self.assertEqual([r["id"] for r in self.feature(self.view.snapshot())["real_test_runs"]], ["a1"])
         self.assertIsNone(run["steps"][2]["result"])
         self.transcript("c1", "tdd-developer", self.prompt)
         self.assertEqual(self.view.transcript("c1")["source"], "claude")

@@ -7,7 +7,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='3' cy='8' r='2.5' fill='%23257de0'/%3E%3Ccircle cx='8' cy='8' r='2.5' fill='%23f47230'/%3E%3Ccircle cx='13' cy='8' r='2.5' fill='%2300b894'/%3E%3C/svg%3E">
 <style>
 /* Layout: the agents at work now come first. Under them, one block per project, with one pipeline per feature, read
-   left to right: to do, developer, reviewer, real tester, done. A task is a card that moves from column to column. */
+   left to right: to do, developer, reviewer, done, real tester. A task is a card that moves from column to column.
+   The last column holds one card, for the whole feature: the real tester tests it once, when every task is done. */
 :root {
   color-scheme: light;
   --plane: #f2f4f7;
@@ -212,7 +213,6 @@ h2, .fold h4 {
 .bar .done { background: var(--ink); }
 .bar .dev { background: var(--dev); }
 .bar .review { background: var(--review); }
-.bar .real-testing { background: var(--real); }
 .bar .todo { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .command { color: var(--ink-2); font-size: 12px; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .problem {
@@ -250,6 +250,7 @@ h2, .fold h4 {
 /* The pipeline of a feature */
 .board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .board.no-real-test { grid-template-columns: repeat(4, minmax(0, 1fr)); }  /* The column of the real tester is hidden. */
+.col-head .status.plain { font-family: var(--sans); font-size: 12px; }
 .col {
   position: relative;
   display: flex;
@@ -313,6 +314,7 @@ h2, .fold h4 {
   overflow: auto;
 }
 .card pre + .label { margin-top: 8px; }
+.card .label time { font-weight: 400; }
 .card .label { display: block; margin-top: 6px; font-weight: 600; }
 
 /* The summary of a feature, then why the tasks were rejected: under the pipeline of a feature, each can be folded. */
@@ -597,25 +599,27 @@ h2, .fold h4 {
 const AGENTS = {
   "tdd-developer": {style: "dev", does: "writes the tests, then the code"},
   "tdd-reviewer": {style: "review", does: "reviews the tests and the code"},
-  "tdd-real-tester": {style: "real-testing", does: "uses the result like a real user"},
+  "tdd-real-tester": {style: "real-testing", does: "uses the whole feature like a real user"},
 };
-const COLUMNS = [
+const COLUMNS = [  // The columns of the tasks. The column of the real tester comes after them: it holds the feature.
   {key: "todo", title: "To do", status: "new"},
   {key: "dev", title: "Developer", status: "dev", icon: "dev"},
   {key: "review", title: "Reviewer", status: "review", icon: "review"},
-  {key: "real-testing", title: "Real tester", status: "real-testing", icon: "real-testing"},
   {key: "done", title: "Done", status: "done"},
 ];
-const COLUMN_OF = {waiting: "todo", ready: "todo", dev: "dev", review: "review",
-                   "real-testing": "real-testing", done: "done"};
+const COLUMN_OF = {waiting: "todo", ready: "todo", dev: "dev", review: "review", done: "done"};
 const MOVES = {
   "new>dev": "goes to the developer",
   "dev>review": "goes to the reviewer",
-  "review>real-testing": "is approved by the review. It goes to the real tester",
-  "review>done": "goes from the review to done, with no real test",
+  "review>done": "is approved by the review. It is done",
   "review>dev": "is rejected by the review. It goes back to the developer",
-  "real-testing>dev": "is rejected at the real test. It goes back to the developer",
-  "real-testing>done": "passed the real test. It is done",
+};
+const REAL_TEST = "real test";  // The key of the real test of a feature, where a task has its id: no id has a space.
+const REAL_MOVES = {  // The state of the real test of a feature: waiting for the tasks, testing, passed.
+  "waiting>testing": "Every task is done: the real tester tests the whole feature.",
+  "testing>waiting": "The real test of the whole feature failed. A new task fixes its remarks.",
+  "testing>passed": "The real test of the whole feature passed.",
+  "waiting>passed": "The real test of the whole feature passed.",
 };
 const ICONS = {  // Constants of this page: the only HTML that is not built from text nodes.
   dev: '<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>',
@@ -726,19 +730,21 @@ function runsButton(task) {
   button.addEventListener("click", () => openReading(button.closest("[data-key]").dataset.key));
   return button;
 }
+const agentKey = agent => nameOf(agent) + "/" + (agent.task ?? REAL_TEST);  // The real tester has a feature, not a task.
 function agentCard(agent) {
   const kind = AGENTS[agent.agent] || {style: "", does: ""};
   return opens(el("article", "agent " + kind.style,
     el("div", "agent-head", avatar(kind.style || "dev", "busy"),
        el("div", "agent-name", el("strong", "mono", agent.agent), el("span", "does", kind.does)), timer(agent.since)),
-    el("div", "agent-task", el("span", "id", agent.task), el("span", "title", agent.title)),
+    el("div", "agent-task", el("span", "id", agent.task ?? "Feature"), el("span", "title", agent.title)),
     el("div", "chips", chip(agent.project + " / " + agent.feature), rejected(agent),
-       agent.worktree && chip(agent.worktree, "branch", "mono"), runsButton(agent))), nameOf(agent) + "/" + agent.task);
+       agent.worktree && chip(agent.worktree, "branch", "mono"), runsButton(agent))), agentKey(agent));
 }
 function drawAgents(snapshot) {
   const ready = snapshot.features.flatMap(feature => (feature.tasks || []).filter(task => task.state === "ready"));
   const working = snapshot.agents.length;
   const tasksLeft = snapshot.features.some(f => (f.tasks || []).some(task => task.state !== "done"));
+  const allTested = !snapshot.features.some(feature => feature.real_test_state === "testing");
   const specsOnly = snapshot.features.filter(unplanned).length;
   $("now-hint").textContent = working ? plural(working, "agent") : "";
   let rest = null;
@@ -748,7 +754,7 @@ function drawAgents(snapshot) {
   else if (!working)
     rest = tasksLeft ? ["No agent works now", ready.length ? `${plural(ready.length, "task")} can start.` : "No task can start."]
       : specsOnly ? ["No agent works now", `${plural(specsOnly, "spec")} ${specsOnly === 1 ? "has" : "have"} no task yet.`]
-      : ["No agent works", "Every task is done."];
+      : ["No agent works", allTested ? "Every task is done." : "Every task is done. A feature waits for its real test."];
   const kept = new Map();  // A card that shows the same thing stays as it is: its ring goes on turning.
   const keep = (what, make) => {
     const key = JSON.stringify(what), card = people.get(key) || make();
@@ -759,7 +765,7 @@ function drawAgents(snapshot) {
     return card;
   };
   fill($("agents"),
-       ...snapshot.agents.map(agent => ({...agent, runs: runsOf(nameOf(agent) + "/" + agent.task)}))
+       ...snapshot.agents.map(agent => ({...agent, runs: runsOf(agentKey(agent))}))
          .map(agent => keep(agent, () => agentCard(agent))),
        rest && el("div", "empty", el("strong", "", rest[0]), rest[1]));
   people = kept;
@@ -772,7 +778,7 @@ function featureBlock(feature) {
   parts.name = el("h3", "mono");
   parts.pill = el("span", "pill");
   parts.option = el("span", "pill option", "no real test");
-  parts.option.title = "This feature has no real test: a task that the review approves is done.";
+  parts.option.title = "This feature has no real test: it is finished when every task is done.";
   parts.created = el("span");
   parts.changed = el("span");
   parts.ago = el("span", "ago", parts.created, parts.changed);
@@ -802,6 +808,15 @@ function featureBlock(feature) {
       parts.lists[column.key]);
     parts.board.append(parts.columns[column.key]);
   }
+  // The last column: the real tester gets the whole feature, once, when every task is done. It holds one card.
+  parts.realNumber = el("span", "number");
+  parts.realCard = opens(el("article"), nameOf(feature) + "/" + REAL_TEST);
+  parts.realList = el("div", "cards");
+  parts.real = el("section", "col real-testing",
+    el("div", "col-head", avatar("real-testing", "small"), el("span", "name", "Real tester"),
+       el("span", "status plain", "whole feature"), parts.realNumber),
+    parts.realList);
+  parts.board.append(parts.real);
   parts.summary = el("div", "md");
   parts.summaryFile = el("span", "hint mono");
   parts.digest = el("details", "fold",
@@ -811,7 +826,7 @@ function featureBlock(feature) {
   parts.rejected = el("div", "rejected-tasks");
   parts.rejectedCount = el("span", "hint");
   parts.rejections = el("details", "fold",
-    el("summary", "", el("span", "chevron", icon("chevron")), el("h4", "", "Why tasks were rejected"), parts.rejectedCount),
+    el("summary", "", el("span", "chevron", icon("chevron")), el("h4", "", "Why the work was rejected"), parts.rejectedCount),
     parts.rejected);
   parts.rejections.open = true;
   parts.root.append(
@@ -842,6 +857,58 @@ function rejectedTask(key, task) {  // Each rejection of a task: who rejected wh
   return block;
 }
 
+function failedTests(feature) {  // Each real test that failed: the real tester rejected the whole feature.
+  const failed = feature.real_tests.map((test, index) => ({...test, number: index + 1}))
+    .filter(test => test.verdict === "FAILED");
+  const whole = wholeFeature(feature);
+  const block = el("article", "rejected-task",
+    el("div", "rejected-head", el("div", "agent-task", el("span", "id", whole.id), el("span", "title", whole.title)),
+       el("div", "chips", rejected(whole), runsButton(whole))),
+    el("ol", "comments", ...failed.map(test => el("li", "comment real-testing",
+      el("div", "comment-head", avatar("real-testing", "small"), el("strong", "", "Real tester"),
+         `rejected the feature at real test ${test.number}` + (test.fix_task ? `: ${test.fix_task} fixes it` : ""),
+         test.time && moment(test.time)),
+      el("pre", "", test.output)))));
+  block.dataset.key = nameOf(feature) + "/" + REAL_TEST;  // The button Reasoning opens the panel of the real tests.
+  return block;
+}
+
+// The real test of a feature, as a task of the real tester: the panel of reasoning and the chips read it this way.
+function wholeFeature(feature) {
+  const failed = feature.real_tests.filter(test => test.verdict === "FAILED").length;
+  return {id: "Feature", title: "The whole feature", whole: true, runs: feature.real_test_runs || [],
+          rejections: failed, state: feature.real_test_state === "passed" ? "done" : feature.real_test_state,
+          status: {testing: "the real tester tests it", passed: "real test passed",
+                   waiting: "the real test waits for the tasks"}[feature.real_test_state] || "no real test to do"};
+}
+
+function fillRealCard(card, feature, left) {  // The card of the real tester: the state of the real test of the feature.
+  const whole = wholeFeature(feature), tests = feature.real_tests, state = feature.real_test_state;
+  const data = JSON.stringify([whole, tests, state, feature.real_test_since, left]);
+  if (card.dataset.task === data) return;
+  const open = card.querySelector("details")?.open;
+  card.dataset.task = data;
+  card.className = "card " + (state === "testing" ? "real-testing" : state === "passed" ? "done" : "waiting") +
+    (reading.key === card.dataset.key ? " picked" : "");
+  const mark = state === "testing" ? el("span", "pulse") : state === "passed" ? icon("check") : null;
+  let more = null;
+  if (tests.length) {
+    more = el("details", "", el("summary", "", plural(tests.length, "real test")));
+    tests.forEach((test, index) => more.append(
+      el("span", "label", `Real test ${index + 1} `, test.time && moment(test.time)), el("pre", "", test.output)));
+    more.open = Boolean(open);
+  }
+  fill(card,
+    el("div", "card-head", el("span", "id", whole.id), el("span", "title", whole.title),
+       state === "testing" && timer(feature.real_test_since), mark),
+    el("div", "chips",
+       state === "waiting" && chip(`waits for ${plural(left, "task")}`, "clock"),
+       state === "testing" && chip("every task is done"),
+       state === "passed" && chip("PASSED", null, "stamp"),
+       rejected(whole), runsButton(whole)),
+    more);
+}
+
 function fillCard(card, task) {
   const data = JSON.stringify(task);
   if (card.dataset.task === data) return;
@@ -855,7 +922,8 @@ function fillCard(card, task) {
   const texts = [];
   if (task.note && task.state !== "done")
     texts.push([task.state === "dev" ? "Remarks to fix" : "Last remarks", task.note]);
-  if (task.review && (task.state === "done" || task.state === "real-testing")) texts.push(["Review", task.review]);
+  if (task.review && task.state === "done") texts.push(["Review", task.review]);
+  // A task of a file written before had its own real test.
   if (task.real_testing && task.state === "done") texts.push(["Real test", task.real_testing]);
   let more = null;
   if (texts.length) {
@@ -906,13 +974,22 @@ function drawFeature(feature) {
   parts.command.hidden = !feature.test_command;
   const counts = Object.fromEntries(COLUMNS.map(column => [column.key, 0]));
   for (const task of tasks) counts[COLUMN_OF[task.state]] += 1;
-  // A feature with no real test has no column of the real tester, unless a task is still in its real test.
+  // The column of the real tester is shown while the feature waits for its real test, and when it had one.
+  const tests = feature.real_tests || [];
   parts.option.hidden = feature.real_test !== false;
-  parts.columns["real-testing"].hidden = feature.real_test === false && !counts["real-testing"];
-  parts.board.classList.toggle("no-real-test", parts.columns["real-testing"].hidden);
+  parts.real.hidden = !feature.real_test_state && !tests.length;
+  parts.board.classList.toggle("no-real-test", parts.real.hidden);
+  parts.realNumber.textContent = tests.length;
+  parts.realNumber.title = "Real tests of the whole feature";
+  if (!parts.real.hidden) {
+    fillRealCard(parts.realCard, feature, tasks.length - counts.done);
+    cards.set(parts.realCard.dataset.key, parts.realCard);
+    parts.realCard.round = round;
+    place(parts.realList, [parts.realCard]);
+  }
   fill(parts.count, el("b", "", String(counts.done)), ` of ${plural(tasks.length, "task")} done`);
-  const order = ["done", "real-testing", "review", "dev", "todo"], names = {
-    done: "done", "real-testing": "in real test", review: "in review", dev: "in development", todo: "to do"};
+  const order = ["done", "review", "dev", "todo"], names = {
+    done: "done", review: "in review", dev: "in development", todo: "to do"};
   parts.bar.replaceChildren(...order.filter(key => counts[key]).map(key => {
     const segment = el("span", key);
     segment.style.flex = counts[key];
@@ -933,13 +1010,18 @@ function drawFeature(feature) {
   for (const column of COLUMNS) place(parts.lists[column.key], wanted[column.key]);
   const rejectedTasks = tasks.filter(task => task.rejections || task.comments.length);
   const rejections = rejectedTasks.reduce((sum, task) => sum + Math.max(task.rejections, task.comments.length), 0);
-  parts.rejections.hidden = !rejectedTasks.length;
-  parts.rejectedCount.textContent = `${plural(rejections, "rejection")} of ${plural(rejectedTasks.length, "task")}`;
-  const said = JSON.stringify(rejectedTasks.map(task => [task.id, task.title, task.state, task.rejections,
-                                                          task.comments, (task.runs || []).length]));
+  const failed = tests.filter(test => test.verdict === "FAILED").length;
+  parts.rejections.hidden = !rejectedTasks.length && !failed;
+  parts.rejectedCount.textContent = [
+    rejectedTasks.length && `${plural(rejections, "rejection")} of ${plural(rejectedTasks.length, "task")}`,
+    failed && plural(failed, "failed real test")].filter(Boolean).join(" · ");
+  const said = JSON.stringify([rejectedTasks.map(task => [task.id, task.title, task.state, task.rejections,
+                                                           task.comments, (task.runs || []).length]),
+                               failed && [tests, feature.real_test_state, (feature.real_test_runs || []).length]]);
   if (parts.rejected.dataset.said !== said) {  // Redrawn only when it changes: a text being selected stays selected.
     parts.rejected.dataset.said = said;
-    fill(parts.rejected, ...rejectedTasks.map(task => rejectedTask(nameOf(feature) + "/" + task.id, task)));
+    fill(parts.rejected, ...rejectedTasks.map(task => rejectedTask(nameOf(feature) + "/" + task.id, task)),
+         failed && failedTests(feature));
   }
   return parts.root;
 }
@@ -1019,6 +1101,7 @@ function drawEvents(events) {
     el("span", "what", event.task
       ? `${event.task} ${MOVES[event.from + ">" + event.to] || `went from ${event.from} to ${event.to}`}.`
       : event.spec ? (event.to === "approved" ? "The spec is approved." : `The spec went from ${event.from} to ${event.to}.`)
+      : event.real_test ? REAL_MOVES[event.from + ">" + event.to] || `The real test went from ${event.from} to ${event.to}.`
       : "The feature is closed: every task is done and the tests pass."),
     el("span", "move", `${event.from} → ${event.to}`))));
   if (!events.length) $("events").append(el("li", "none", "Nothing changed yet. A task that moves is listed here."));
@@ -1075,10 +1158,13 @@ function draw(snapshot) {
   if (reading.key) drawReading();
 }
 
-/* The panel of reasoning: what each agent of a task was told, said, thought and did, read from its transcript. */
+/* The panel of reasoning: what each agent of a task was told, said, thought and did, read from its transcript.
+   The real tester has no task: its runs are those of the whole feature. */
 function findTask(key) {
-  for (const feature of last?.features || [])
+  for (const feature of last?.features || []) {
+    if (nameOf(feature) + "/" + REAL_TEST === key && !feature.error) return [feature, wholeFeature(feature)];
     for (const task of feature.tasks || []) if (nameOf(feature) + "/" + task.id === key) return [feature, task];
+  }
   return [null, null];
 }
 function runsOf(key) {
@@ -1141,12 +1227,15 @@ function drawReading() {
   const run = runs.find(item => item.id === reading.run);
   if (!run) {
     $("drawer-body").dataset.run = "";
-    fill($("drawer-body"), el("div", "empty", el("strong", "", "No transcript for this task yet"),
-      "An agent run is listed here when Claude Code starts the developer, the reviewer or the real tester of this task. " +
+    fill($("drawer-body"), el("div", "empty",
+      el("strong", "", task.whole ? "No transcript of the real tester yet" : "No transcript for this task yet"),
+      (task.whole ? "A run is listed here when Claude Code starts the real tester on the whole feature. "
+                  : "An agent run is listed here when Claude Code starts the developer or the reviewer of this task. ") +
       "The page reads the transcripts that Claude Code writes in ~/.claude/projects/ and Cursor in ~/.cursor/projects/. " +
       (feature.root
         ? `It looks in the folders of the project root ${feature.root}, and finds a run when the prompt of the agent ` +
-          `names the task file: ${feature.folder}/tasks/${task.id}.md.`
+          (task.whole ? `names the spec or a task file of the feature: ${feature.folder}/spec.md.`
+                      : `names the task file: ${feature.folder}/tasks/${task.id}.md.`)
         : "The progress file of this feature names no project root, so the page cannot find the transcripts of its " +
           "agents. The tool writes the project root at the next move of a task.")));
     return;

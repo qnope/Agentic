@@ -21,8 +21,8 @@ TASKS = [
 PASS, FAIL = (0, "all green"), (1, "test_lock ... FAILED")
 REVIEW = "APPROVED\n- test_rejects_empty_password"
 REAL_TEST = "PASSED\n- B1: ran the program with an empty password -> it printed 'password required'"
-NOTES = {"real-testing": REVIEW, "done": REAL_TEST}
-CLOSED = "The human partner tested it by hand: no review and no real test."
+NOTES = {"done": REVIEW}
+CLOSED = "The human partner tested it by hand: no review."
 ALONE = [TASKS[0], {**TASKS[1], "depends_on": ["T1"]}]  # One task at a time: each one is worked in the project root.
 
 
@@ -55,7 +55,11 @@ class Base(unittest.TestCase):
         return result, run
 
     def finish(self, task_id, **options):
-        return self.move(task_id, "dev", "review", "real-testing", "done", **options)
+        return self.move(task_id, "dev", "review", "done", **options)
+
+    def real_test(self, output=REAL_TEST, feature="login"):
+        """Give the output of the real tester for the whole feature."""
+        return progress.real_test_result(self.root, feature, output)
 
     def close(self, task_id, note=CLOSED, feature="login", tests=PASS):
         """Close a task directly. Return (the result, the mock of the test command)."""
@@ -117,7 +121,8 @@ class CreateTest(Base):
             "depends_on": [], "status": "new", "rejections": 0, "note": "",
         })
         self.assertEqual(data["tasks"][2]["depends_on"], ["T1", "T2"])
-        self.assertEqual((data["review_comments"], data["user_comments"]), ([], []))
+        self.assertEqual((data["review_comments"], data["real_tests"]), ([], []))
+        self.assertNotIn("user_comments", data)
 
     def test_writes_the_feature_in_the_specs_folder_of_the_home_not_in_the_project(self):
         self.create()
@@ -173,17 +178,16 @@ class NextTest(Base):
         self.move("T2", "dev", "review")
         result = progress.next_tasks(self.root, "login")
         self.assertEqual((result["ready"], [t["id"] for t in result["review"]]), ([], ["T2"]))
-        self.move("T2", "real-testing")
-        result = progress.next_tasks(self.root, "login")
-        self.assertEqual((result["review"], [t["id"] for t in result["real-testing"]]), ([], ["T2"]))
+        self.assertNotIn("real-testing", result)
         self.move("T2", "done")
         self.assertEqual([t["id"] for t in progress.next_tasks(self.root, "login")["ready"]], ["T3"])
-        self.finish("T3")
-        self.assertTrue(progress.next_tasks(self.root, "login")["finished"])
+        self.create(feature="signup", tasks=TASKS[:1], real_test=False)
+        self.finish("T1", feature="signup")
+        self.assertTrue(progress.next_tasks(self.root, "signup")["finished"])
 
 
 class UpdateTest(Base):
-    def test_follows_new_dev_review_real_testing_done(self):
+    def test_follows_new_dev_review_done(self):
         self.create()
         result, run = self.finish("T1")
         self.assertEqual(result["status"], "done")
@@ -195,9 +199,16 @@ class UpdateTest(Base):
         self.refused("allowed: dev", self.move, "T1", "review")
         self.refused("allowed: dev", self.move, "T1", "done")
         self.move("T1", "dev", "review")
-        self.refused("allowed: real-testing, dev", self.move, "T1", "done")
-        self.move("T1", "real-testing", "done")
+        self.refused("allowed: done, dev", self.move, "T1", "review")
+        self.move("T1", "done")
         self.refused("allowed: none", self.move, "T1", "dev")
+
+    def test_a_task_has_no_real_test_of_its_own(self):
+        self.create()
+        self.move("T1", "dev", "review")
+        self.refused("the real tester tests the whole feature when every task is done",
+                     self.move, "T1", "real-testing", note=REVIEW)
+        self.assertEqual(self.stored()["tasks"][0]["status"], "review")
 
     def test_refuses_dev_while_a_dependency_is_not_done(self):
         self.create()
@@ -205,31 +216,24 @@ class UpdateTest(Base):
         self.refused("T2", self.move, "T3", "dev")
         self.assertEqual(self.stored()["tasks"][2]["status"], "new")
 
-    def test_real_testing_needs_the_reviewer_output_and_keeps_it(self):
+    def test_done_needs_the_reviewer_output_and_keeps_it(self):
         self.create()
         self.move("T1", "dev", "review")
-        self.refused("APPROVED", self.move, "T1", "real-testing", note="")
-        self.refused("APPROVED", self.move, "T1", "real-testing", note="Looks fine.")
+        self.refused("APPROVED", self.move, "T1", "done", note="")
+        self.refused("APPROVED", self.move, "T1", "done", note="Looks fine.")
+        self.refused("APPROVED", self.move, "T1", "done", note=REAL_TEST)
         self.assertEqual(self.stored()["tasks"][0]["status"], "review")
-        _, run = self.move("T1", "real-testing")
-        self.assertEqual(self.stored()["tasks"][0]["review"], REVIEW)
-        run.assert_not_called()
-
-    def test_done_needs_the_real_tester_output_and_keeps_it(self):
-        self.create()
-        self.move("T1", "dev", "review", "real-testing")
-        self.refused("PASSED", self.move, "T1", "done", note="")
-        self.refused("PASSED", self.move, "T1", "done", note=REVIEW)
-        self.assertEqual(self.stored()["tasks"][0]["status"], "real-testing")
         self.move("T1", "done")
         task = self.stored()["tasks"][0]
-        self.assertEqual((task["review"], task["real_testing"], task["note"]), (REVIEW, REAL_TEST, ""))
+        self.assertEqual((task["status"], task["review"], task["note"]), ("done", REVIEW, ""))
+        self.assertNotIn("real_testing", task)
+        self.assertEqual([entry["status"] for entry in task["history"]], ["dev", "review", "done"])
 
     def test_refuses_done_while_the_tests_fail(self):
         self.create()
-        self.move("T1", "dev", "review", "real-testing")
+        self.move("T1", "dev", "review")
         self.refused("test_lock ... FAILED", self.move, "T1", "done", tests=FAIL)
-        self.assertEqual(self.stored()["tasks"][0]["status"], "real-testing")
+        self.assertEqual(self.stored()["tasks"][0]["status"], "review")
 
     def test_rejection_needs_a_note_and_has_no_limit(self):
         self.create()
@@ -240,17 +244,17 @@ class UpdateTest(Base):
         self.assertNotIn("escalate", result)
         self.assertEqual(self.stored()["tasks"][0]["note"], "No test for the empty string.")
         run.assert_not_called()
-        self.move("T1", "review", "real-testing")
+        self.move("T1", "review")
         self.refused("note", self.move, "T1", "dev", note="")
-        result, _ = self.move("T1", "dev", note="The program prints nothing.")
-        self.assertEqual((result["rejections"], result["note"]), (2, "The program prints nothing."))
+        result, _ = self.move("T1", "dev", note="Still no test.")
+        self.assertEqual((result["rejections"], result["note"]), (2, "Still no test."))
         for _ in range(3):
             result, _ = self.move("T1", "review", "dev", note="Still missing.")
         self.assertEqual((result["rejections"], result["status"]), (5, "dev"))
         listed = progress.next_tasks(self.root, "login")
         self.assertEqual([t["id"] for t in listed["dev"]], ["T1"])
         self.assertNotIn("escalated", listed)
-        self.assertEqual(self.move("T1", "review", "real-testing", "done")[0]["status"], "done")
+        self.assertEqual(self.move("T1", "review", "done")[0]["status"], "done")
 
     def test_refuses_unknown_feature_task_and_status(self):
         self.refused("no progress file", self.move, "T1", "dev")
@@ -279,10 +283,16 @@ class UpdateTest(Base):
 
 
 class RealTestTest(Base):
-    """The real test is an option of the feature: with `real_test` false, an approved task goes from review to done."""
+    """The real test is an option of the feature: the real tester tests the whole feature when every task is done."""
 
     def set(self, real_test, feature="login"):
         return progress.set_real_test(self.root, feature, real_test)
+
+    def write(self, name, text, feature="login"):
+        """Write a file of the folder of the feature: its spec or a task file."""
+        path = self.specs / feature / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
 
     def test_a_feature_has_a_real_test_unless_it_is_created_without(self):
         self.create()
@@ -294,111 +304,236 @@ class RealTestTest(Base):
         self.refused("real_test is true or false", self.create, feature="other", real_test="no")
         self.assertFalse((self.specs / "other").exists())
 
-    def test_without_real_test_an_approved_task_goes_from_review_to_done(self):
-        self.create(real_test=False)
-        self.move("T1", "dev", "review")
-        self.refused("APPROVED", self.move, "T1", "done", note="")
-        self.refused("APPROVED", self.move, "T1", "done", note=REAL_TEST)
-        self.assertEqual(self.stored()["tasks"][0]["status"], "review")
-        result, run = self.move("T1", "done", note=REVIEW)
-        task = self.stored()["tasks"][0]
-        self.assertEqual((result["status"], task["status"], task["review"]), ("done", "done", REVIEW))
-        self.assertNotIn("real_testing", task)
-        self.assertEqual([entry["status"] for entry in task["history"]], ["dev", "review", "done"])
-        run.assert_called_once_with("run-tests", self.root)
+    def test_the_real_test_comes_once_when_every_task_is_done(self):
+        self.create(tasks=ALONE)
+        self.finish("T1")
+        result = progress.next_tasks(self.root, "login")
+        self.assertEqual((result["real_test_now"], result["finished"], "task_files" in result), (False, False, False))
+        self.finish("T2")
+        result = progress.next_tasks(self.root, "login")
+        self.assertEqual((result["real_test_now"], result["finished"]), (True, False))
+        self.assertEqual(result["task_files"], [str(self.specs / "login" / "tasks" / f"{name}.md")
+                                                for name in ("T1", "T2")])
+        self.assertEqual((result["ready"], result["dev"], result["review"], result["waiting"]), ([], [], [], []))
+        status = progress.status(self.root, "login")
+        self.assertEqual((status["real_test_now"], status["finished"], status["remaining"]), (True, False, []))
 
-    def test_without_real_test_the_status_real_testing_is_refused_and_the_review_still_rejects(self):
-        self.create(real_test=False)
-        self.move("T1", "dev", "review")
-        self.refused("allowed: done, dev", self.move, "T1", "real-testing")
-        self.refused("feature 'login' has no real test", self.move, "T1", "real-testing")
-        self.refused("test_lock ... FAILED", self.move, "T1", "done", note=REVIEW, tests=FAIL)
-        self.assertEqual(self.stored()["tasks"][0]["status"], "review")
-        result, _ = self.move("T1", "dev", note="No test for the empty string.")
-        self.assertEqual((result["status"], result["rejections"]), ("dev", 1))
-        self.assertEqual(self.move("T1", "review", "done", note=REVIEW)[0]["status"], "done")
+    def test_a_passed_real_test_finishes_the_feature_and_keeps_the_output(self):
+        self.create(tasks=TASKS[:1])
+        with patch.object(progress, "_now", side_effect=T1_TIMES[:4]):
+            self.finish("T1")
+            result = self.real_test(f"  {REAL_TEST}  ")
+        self.assertEqual(result, {"feature": "login", "verdict": "PASSED", "finished": True})
+        self.assertEqual(self.stored()["real_tests"], [
+            {"started": T1_TIMES[2], "time": T1_TIMES[3], "verdict": "PASSED", "output": REAL_TEST}])
+        result = progress.next_tasks(self.root, "login")
+        self.assertEqual((result["real_test_now"], result["finished"]), (False, True))
+        self.assertEqual(progress.status(self.root, "login")["real_tests"], ["PASSED"])
+        self.refused("the real test of feature 'login' has already passed", self.real_test)
+
+    def test_a_failed_real_test_adds_a_task_that_fixes_its_remarks(self):
+        self.create(tasks=TASKS[:1])
+        with patch.object(progress, "_now", side_effect=T1_TIMES[:4]):
+            self.finish("T1")
+            result = self.real_test(FAILED + "\nEvidence: /specs/login/real-testing")
+        path = self.specs / "login" / "tasks" / "FIX1.md"
+        self.assertEqual({key: result[key] for key in ("feature", "verdict", "finished")},
+                         {"feature": "login", "verdict": "FAILED", "finished": False})
+        self.assertEqual(result["fix_task"], {
+            "id": "FIX1", "title": "Fix the remarks of the real test 1", "file": "tasks/FIX1.md", "depends_on": [],
+            "status": "new", "rejections": 0, "note": "", "path": str(path)})
+        data = self.stored()
+        self.assertEqual(data["tasks"][1], {key: value for key, value in result["fix_task"].items() if key != "path"})
+        self.assertEqual(data["real_tests"], [{
+            "started": T1_TIMES[2], "time": T1_TIMES[3], "verdict": "FAILED",
+            "output": FAILED + "\nEvidence: /specs/login/real-testing", "fix_task": "FIX1"}])
+        text = path.read_text()
+        self.assertTrue(text.startswith("# FIX1: Fix the remarks of the real test 1\n\n## Goal\n"))
+        self.assertIn("## Remarks of the real tester\n- B3: ran the program 4 times -> it did not lock -> it locks "
+                      "after 3 failures\nEvidence: /specs/login/real-testing\n\n## Tests to write\n- ", text)
+        listed = progress.next_tasks(self.root, "login")
+        self.assertEqual(([task["id"] for task in listed["ready"]], listed["real_test_now"], listed["finished"]),
+                         (["FIX1"], False, False))
+
+    def test_the_real_test_is_done_again_when_the_fix_task_is_done(self):
+        self.create(tasks=TASKS[:1])
+        self.finish("T1")
+        self.real_test(FAILED)
+        self.refused("comes when every task is done: FIX1 is not done", self.real_test)
+        self.finish("FIX1")
+        self.assertTrue(progress.next_tasks(self.root, "login")["real_test_now"])
+        self.assertEqual(self.real_test(FAILED)["fix_task"]["id"], "FIX2")
+        self.assertEqual(self.stored()["tasks"][2]["title"], "Fix the remarks of the real test 2")
+        self.finish("FIX2")
+        self.assertEqual(self.real_test()["finished"], True)
+        self.assertEqual([test["verdict"] for test in self.stored()["real_tests"]], ["FAILED", "FAILED", "PASSED"])
+        self.assertEqual(progress.status(self.root, "login")["real_tests"], ["FAILED", "FAILED", "PASSED"])
+
+    def test_a_fix_task_never_takes_the_id_of_a_task_of_the_plan(self):
+        self.create(tasks=[{"id": "FIX1", "title": "Fix the typo"}])
+        self.finish("FIX1")
+        self.assertEqual(self.real_test(FAILED)["fix_task"]["id"], "FIX2")
+
+    def test_refuses_an_output_that_is_not_a_verdict_and_a_failed_output_with_no_remark(self):
+        self.create(tasks=TASKS[:1])
+        self.finish("T1")
+        for output in ("", "It works.", REVIEW):
+            self.refused("its first line is PASSED or FAILED", self.real_test, output)
+        self.refused("a FAILED output has one line per remark", self.real_test, "FAILED\nEvidence: /specs/login")
+        self.assertEqual((self.stored()["real_tests"], len(self.stored()["tasks"])), ([], 1))
+
+    def test_refuses_the_real_test_while_a_task_is_not_done_without_real_test_and_in_a_closed_feature(self):
+        self.refused("no progress file for feature 'login'", self.real_test)
+        self.create(tasks=ALONE)
+        self.finish("T1")
+        self.refused("comes when every task is done: T2 is not done", self.real_test)
+        self.finish("T2")
+        self.set(False)
+        self.refused("feature 'login' has no real test", self.real_test)
+        with patch.object(progress, "run_tests", return_value=PASS):
+            progress.close_feature(self.root, "login")
+        self.refused("feature 'login' is closed", self.real_test)
+        self.assertEqual(self.stored()["real_tests"], [])
+
+    def test_passed_needs_one_line_for_each_behavior_of_the_spec_and_each_criterion_of_each_task(self):
+        self.create(tasks=ALONE)
+        self.write("spec.md", "# Spec: login\n\n## Behaviors\n- B1: given an empty password, the result is an error.\n"
+                              "- B2: given 3 failures, the result is a lock.\n\n## Parts\n- P1: lock. Behaviors: B2.\n")
+        self.write("tasks/T1.md", "# T1: Reject\n\n## Behaviors\n- B1: given ...\n\n## Acceptance criteria\n"
+                                  "- A1: a user gives no password and reads the error.\n")
+        self.write("tasks/T2.md", "# T2: Hash\n\n## Acceptance criteria\n- A1: one use.\n- A2: another use.\n")
+        self.finish("T1")
+        self.finish("T2")
+        self.refused("has no line for B1, B2, T1 A1, T2 A1, T2 A2", self.real_test, "PASSED\n- everything works")
+        self.refused("has no line for B2, T2 A2", self.real_test,
+                     "PASSED\n- B1: ran it -> error\n- T1 A1: ran it -> error\n- T2 A1: ran it -> ok\n- A2: ran it")
+        self.refused("start the real tester again", self.real_test, "PASSED\n- B1, B2: ran it -> ok")
+        self.assertEqual(self.stored()["real_tests"], [])
+        output = ("PASSED\n- B1: ran it -> error\n- **B2**: ran it -> lock\n- T1 A1: ran it -> error\n"
+                  "- `T2 A1`: ran it -> ok\n- T2 A2: ran it -> ok\nEvidence: /specs/login/real-testing")
+        self.assertTrue(self.real_test(output)["finished"])
+
+    def test_a_failed_output_needs_no_line_for_each_behavior(self):
+        self.create(tasks=TASKS[:1])
+        self.write("spec.md", "## Behaviors\n- B1: given an empty password, the result is an error.\n- B3: a lock.\n")
+        self.finish("T1")
+        self.assertEqual(self.real_test(FAILED)["verdict"], "FAILED")
+
+    def test_without_real_test_a_feature_is_finished_when_every_task_is_done(self):
+        self.create(tasks=TASKS[:1], real_test=False)
+        self.finish("T1")
+        result = progress.next_tasks(self.root, "login")
+        self.assertEqual((result["real_test_now"], result["finished"], "task_files" in result), (False, True, False))
+        self.assertNotIn("real_testing", self.stored()["tasks"][0])
 
     def test_the_real_test_of_a_feature_is_turned_off_then_on(self):
-        self.create()
+        self.create(tasks=TASKS[:1])
+        self.finish("T1")
         self.assertEqual(self.set(False), {"feature": "login", "real_test": False})
         self.assertFalse(self.stored()["real_test"])
-        self.move("T1", "dev", "review")
-        self.assertEqual(self.move("T1", "done", note=REVIEW)[0]["status"], "done")
+        self.assertTrue(progress.next_tasks(self.root, "login")["finished"])
         self.assertEqual(self.set(True), {"feature": "login", "real_test": True})
-        self.move("T2", "dev", "review")
-        self.refused("allowed: real-testing, dev", self.move, "T2", "done", note=REVIEW)
-        self.assertEqual(self.move("T2", "real-testing", "done")[0]["status"], "done")
-        self.assertEqual([task["status"] for task in self.stored()["tasks"]], ["done", "done", "new"])
-
-    def test_a_task_that_is_already_in_real_testing_finishes_its_real_test(self):
-        self.create()
-        self.move("T1", "dev", "review", "real-testing")
+        result = progress.next_tasks(self.root, "login")
+        self.assertEqual((result["real_test_now"], result["finished"]), (True, False))
+        self.real_test()
         self.set(False)
-        self.refused("PASSED", self.move, "T1", "done", note=REVIEW)
-        self.move("T1", "dev", note=FAILED)
-        self.move("T1", "review")
-        self.assertEqual(self.move("T1", "done", note=REVIEW)[0]["status"], "done")
+        self.set(True)
+        self.assertTrue(progress.next_tasks(self.root, "login")["finished"])
 
     def test_refuses_a_value_that_is_not_true_or_false_an_unknown_feature_and_a_closed_feature(self):
         self.refused("no progress file for feature 'login'", self.set, False)
         self.create(tasks=TASKS[:1])
         self.refused("real_test is true or false", self.set, "off")
         self.finish("T1")
+        self.real_test()
         with patch.object(progress, "run_tests", return_value=PASS):
             progress.close_feature(self.root, "login")
         self.refused("feature 'login' is closed", self.set, False)
         self.assertTrue(self.stored()["real_test"])
 
     def test_a_progress_file_written_before_the_option_has_a_real_test(self):
-        self.create()
+        self.create(tasks=TASKS[:1])
         data = self.stored()
-        del data["real_test"]
+        del data["real_test"], data["real_tests"]
         (self.specs / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
         self.assertTrue(progress.next_tasks(self.root, "login")["real_test"])
         self.assertTrue(progress.status(self.root, "login")["real_test"])
-        self.move("T1", "dev", "review")
-        self.refused("allowed: real-testing, dev", self.move, "T1", "done", note=REVIEW)
-        self.assertEqual(self.move("T1", "real-testing", "done")[0]["status"], "done")
+        self.finish("T1")
+        self.assertTrue(progress.next_tasks(self.root, "login")["real_test_now"])
+        self.assertTrue(self.real_test()["finished"])
 
-    def test_the_dashboard_says_that_a_feature_has_no_real_test(self):
+    def test_a_task_that_a_file_written_before_left_in_real_testing_is_reviewed_again(self):
+        self.create(tasks=ALONE)
+        self.move("T1", "dev", "review")
+        data = self.stored()
+        data["tasks"][0]["status"] = "real-testing"
+        data["tasks"][0]["history"].append({"status": "real-testing", "time": T1_TIMES[0]})
+        (self.specs / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
+        result = progress.next_tasks(self.root, "login")
+        self.assertEqual([task["id"] for task in result["review"]], ["T1"])
+        self.assertEqual(progress.status(self.root, "login")["tasks"]["T1"], "review")
+        self.assertEqual(self.move("T1", "done")[0]["status"], "done")
+        self.assertEqual(progress.summary(self.root, "login")["tasks"][0]["status"], "done")
+
+    def test_the_dashboard_says_where_the_real_test_of_a_feature_is(self):
         self.create(tasks=TASKS[:1], real_test=False)
         self.create(feature="signup", tasks=TASKS[:1])
-        lines = progress.dashboard(self.root).splitlines()
-        self.assertEqual((lines[0], lines[4]), ("login (open, no real test): 0 of 1 tasks done",
-                                                "signup (open): 0 of 1 tasks done"))
+        first = lambda: [line for line in progress.dashboard(self.root).splitlines() if "tasks done" in line]
+        self.assertEqual(first(), ["login (open, no real test): 0 of 1 tasks done", "signup (open): 0 of 1 tasks done"])
+        self.finish("T1", feature="signup")
+        self.assertEqual(first()[1], "signup (open): 1 of 1 tasks done, real test to do")
+        self.real_test(FAILED, feature="signup")
+        self.assertEqual(first()[1], "signup (open): 1 of 2 tasks done, real test failed 1 time")
+        self.finish("FIX1", feature="signup")
+        self.assertEqual(first()[1], "signup (open): 2 of 2 tasks done, real test to do")
+        self.real_test(feature="signup")
+        self.assertEqual(first()[1], "signup (open): 2 of 2 tasks done, real test passed")
 
-    def test_the_summary_of_a_feature_with_no_real_test_has_no_column_of_the_real_tester(self):
-        self.create(tasks=ALONE, real_test=False)
-        with patch.object(progress, "_now", side_effect=T1_TIMES[:3]):
-            self.move("T1", "dev", "review")
-            self.move("T1", "done", note=REVIEW)
+    def test_the_summary_gives_the_real_tests_of_the_feature(self):
+        self.create(tasks=TASKS[:1])
+        times = T1_TIMES[:3] + ["2026-12-01T10:17:00Z"] + T2_TIMES[:3] + ["2026-12-01T10:46:00Z"]
+        with patch.object(progress, "_now", side_effect=times):
+            self.finish("T1")
+            self.real_test(FAILED)
+            self.finish("FIX1")
+            self.real_test()
         result = progress.summary(self.root, "login")
-        self.assertFalse(result["real_test"])
-        self.assertEqual(result["tasks"][0]["seconds_by_status"], {"dev": 600, "review": 120, "real-testing": 0})
-        self.assertEqual(result["table"].splitlines()[:4], [
+        self.assertEqual((result["real_test"], result["finished"], result["seconds"]), (True, True, 2760))
+        self.assertEqual(result["real_tests"], [
+            {"verdict": "FAILED", "time": "2026-12-01T10:17:00Z", "seconds": 300, "output": FAILED, "fix_task": "FIX1"},
+            {"verdict": "PASSED", "time": "2026-12-01T10:46:00Z", "seconds": 240, "output": REAL_TEST, "fix_task": ""}])
+        self.assertEqual(result["tasks"][0]["seconds_by_status"], {"dev": 600, "review": 120})
+        self.assertNotIn("user_comments", result["tasks"][0])
+        self.assertEqual(result["table"].splitlines(), [
             "| Task | Title | Attempts | Time | Developer | Reviewer |",
             "|---|---|---|---|---|---|",
             "| T1 | Reject an empty password | 1 | 12m 00s | 10m 00s | 2m 00s |",
-            "| T2 | Hash the password | 0 | unknown | unknown | unknown |"])
+            "| FIX1 | Fix the remarks of the real test 1 | 1 | 12m 00s | 10m 00s | 2m 00s |",
+            "",
+            "Real test of the whole feature: 2 runs, 9m 00s (1 failed, 1 passed).",
+            "",
+            "Total time: 46m 00s, from the first start to the last real test.",
+        ])
 
-    def test_the_summary_keeps_the_column_of_the_real_tester_when_a_task_had_a_real_test(self):
-        self.create(tasks=ALONE)
-        with patch.object(progress, "_now", side_effect=T1_TIMES[:4]):
-            self.move("T1", "dev", "review", "real-testing", "done")
-        self.assertTrue(progress.summary(self.root, "login")["real_test"])
-        self.set(False)
+    def test_the_summary_of_a_feature_with_no_real_test_has_no_line_of_the_real_test(self):
+        self.create(tasks=ALONE, real_test=False)
+        with patch.object(progress, "_now", side_effect=T1_TIMES[:3]):
+            self.finish("T1")
         result = progress.summary(self.root, "login")
-        self.assertFalse(result["real_test"])
-        self.assertEqual(result["table"].splitlines()[:3], [
-            "| Task | Title | Attempts | Time | Developer | Reviewer | Real tester |",
-            "|---|---|---|---|---|---|---|",
-            "| T1 | Reject an empty password | 1 | 20m 00s | 10m 00s | 2m 00s | 8m 00s |"])
+        self.assertEqual((result["real_test"], result["real_tests"]), (False, []))
+        self.assertEqual(result["table"].splitlines(), [
+            "| Task | Title | Attempts | Time | Developer | Reviewer |",
+            "|---|---|---|---|---|---|",
+            "| T1 | Reject an empty password | 1 | 12m 00s | 10m 00s | 2m 00s |",
+            "| T2 | Hash the password | 0 | unknown | unknown | unknown |",
+            "",
+            "Total time: unknown, from the first start to the last done."])
 
 
 T1_TIMES = ["2026-12-01T10:00:00Z", "2026-12-01T10:10:00Z", "2026-12-01T10:12:00Z", "2026-12-01T10:20:00Z",
-            "2026-12-01T10:25:00Z", "2026-12-01T10:30:00Z"]  # dev, review, dev, review, real-testing, done
+            "2026-12-01T10:25:00Z", "2026-12-01T10:30:00Z"]  # dev, review, dev, review, done
 T2_TIMES = ["2026-12-01T10:30:00Z", "2026-12-01T10:40:00Z", "2026-12-01T10:42:00Z", "2026-12-01T10:45:00Z",
-            "2026-12-01T10:50:30Z", "2026-12-01T10:51:00Z", "2026-12-01T10:55:00Z"]  # ... real-testing, dev, ...
+            "2026-12-01T10:50:30Z", "2026-12-01T10:51:00Z", "2026-12-01T10:55:00Z"]
 REJECTED = "REJECTED\n- tests/test_login.py: no test for B1 -> add a test with an empty password"
 FAILED = "FAILED\n- B3: ran the program 4 times -> it did not lock -> it locks after 3 failures"
 
@@ -416,10 +551,9 @@ class HistoryTest(Base):
 
     def test_a_refused_move_keeps_no_time(self):
         self.create()
-        self.move("T1", "dev", "review", "real-testing")
+        self.move("T1", "dev", "review")
         self.refused("test_lock ... FAILED", self.move, "T1", "done", tests=FAIL)
-        self.assertEqual([entry["status"] for entry in self.stored()["tasks"][0]["history"]],
-                         ["dev", "review", "real-testing"])
+        self.assertEqual([entry["status"] for entry in self.stored()["tasks"][0]["history"]], ["dev", "review"])
 
     def test_the_time_is_utc_to_the_second(self):
         self.assertRegex(progress._now(), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -427,17 +561,23 @@ class HistoryTest(Base):
 
 class CloseTaskTest(Base):
     def test_moves_a_task_to_done_from_every_status_with_no_agent_output(self):
-        self.create(tasks=[{"id": f"T{number}", "title": f"Task {number}"} for number in range(1, 5)])
+        self.create(tasks=[{"id": f"T{number}", "title": f"Task {number}"} for number in range(1, 4)],
+                    real_test=False)
         self.move("T2", "dev")
         self.move("T3", "dev", "review")
-        self.move("T4", "dev", "review", "real-testing")
-        for task_id, status in (("T1", "new"), ("T2", "dev"), ("T3", "review"), ("T4", "real-testing")):
+        for task_id, status in (("T1", "new"), ("T2", "dev"), ("T3", "review")):
             self.assertEqual(progress.status(self.root, "login")["tasks"][task_id], status)
             result, run = self.close(task_id)
             self.assertEqual((result["id"], result["status"], result["commit"]), (task_id, "done", ""))
             run.assert_called_once_with("run-tests", self.root)
-        self.assertEqual([task["status"] for task in self.stored()["tasks"]], ["done"] * 4)
+        self.assertEqual([task["status"] for task in self.stored()["tasks"]], ["done"] * 3)
         self.assertTrue(progress.next_tasks(self.root, "login")["finished"])
+
+    def test_the_real_test_of_the_feature_still_comes_after_a_direct_close(self):
+        self.create(tasks=TASKS[:1])
+        self.close("T1")
+        result = progress.next_tasks(self.root, "login")
+        self.assertEqual((result["real_test_now"], result["finished"]), (True, False))
 
     def test_keeps_the_note_and_the_time_and_no_output_of_an_agent(self):
         self.create()
@@ -494,7 +634,7 @@ class CloseFeatureTest(Base):
             return progress.close_feature(self.root, feature), run
 
     def test_closes_a_feature_whose_tasks_are_all_done_when_the_tests_pass(self):
-        self.create(tasks=TASKS[:1])
+        self.create(tasks=TASKS[:1], real_test=False)
         self.close("T1")
         result, run = self.close_feature()
         self.assertEqual((result["feature"], result["status"], result["finished"]), ("login", "closed", True))
@@ -510,14 +650,25 @@ class CloseFeatureTest(Base):
         self.assertEqual(self.stored()["status"], "open")
 
     def test_refuses_while_the_tests_fail(self):
-        self.create(tasks=TASKS[:1])
+        self.create(tasks=TASKS[:1], real_test=False)
         self.finish("T1")
         with patch.object(progress, "run_tests", return_value=FAIL):
             self.refused("login: test command failed: run-tests", progress.close_feature, self.root, "login")
         self.assertEqual(self.stored()["status"], "open")
 
-    def test_a_closed_feature_stays_closed_and_an_unknown_feature_is_refused(self):
+    def test_refuses_while_the_real_test_of_the_feature_has_not_passed_and_runs_no_test(self):
         self.create(tasks=TASKS[:1])
+        self.finish("T1")
+        with patch.object(progress, "run_tests", return_value=PASS) as run:
+            self.refused("login: every task is done, but the real test of the whole feature has not passed",
+                         progress.close_feature, self.root, "login")
+        run.assert_not_called()
+        self.assertEqual(self.stored()["status"], "open")
+        self.real_test()
+        self.assertEqual(self.close_feature()[0]["status"], "closed")
+
+    def test_a_closed_feature_stays_closed_and_an_unknown_feature_is_refused(self):
+        self.create(tasks=TASKS[:1], real_test=False)
         self.finish("T1")
         self.close_feature()
         result, run = self.close_feature()
@@ -527,88 +678,87 @@ class CloseFeatureTest(Base):
 
 
 class CommentTest(Base):
-    def comment(self, task_id, author, text, time=T1_TIMES[0]):
+    def comment(self, task_id, text, time=T1_TIMES[0]):
         with patch.object(progress, "_now", return_value=time):
-            return progress.comment(self.root, "login", task_id, author, text)
+            return progress.comment(self.root, "login", task_id, text)
 
-    def test_a_review_comment_and_a_user_comment_each_go_in_their_own_list(self):
+    def test_a_review_comment_goes_in_the_list_of_the_feature(self):
         self.create()
         self.move("T1", "dev", "review")
-        result = self.comment("T1", "review", f"  {REJECTED}  ")
+        result = self.comment("T1", f"  {REJECTED}  ")
         self.assertEqual(result, {"feature": "login", "task": "T1", "time": T1_TIMES[0], "comment": REJECTED})
-        self.comment("T2", "user", FAILED, time=T1_TIMES[1])
-        self.comment("T1", "review", "REJECTED\n- second remark", time=T1_TIMES[2])
+        self.comment("T1", "REJECTED\n- second remark", time=T1_TIMES[2])
         data = self.stored()
         self.assertEqual(data["review_comments"], [
             {"task": "T1", "time": T1_TIMES[0], "comment": REJECTED},
             {"task": "T1", "time": T1_TIMES[2], "comment": "REJECTED\n- second remark"}])
-        self.assertEqual(data["user_comments"], [{"task": "T2", "time": T1_TIMES[1], "comment": FAILED}])
         self.assertEqual([task["status"] for task in data["tasks"]], ["review", "new", "new"])
 
-    def test_a_progress_file_written_before_the_lists_gets_them(self):
+    def test_a_progress_file_written_before_the_list_gets_it(self):
         self.create()
         data = self.stored()
-        del data["review_comments"], data["user_comments"]
+        del data["review_comments"]
         (self.specs / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
-        self.comment("T1", "user", FAILED)
-        self.assertEqual(list(self.stored())[-1], "user_comments")
-        self.assertEqual(self.stored()["user_comments"][0]["comment"], FAILED)
+        self.comment("T1", REJECTED)
+        self.assertEqual(self.stored()["review_comments"][0]["comment"], REJECTED)
 
-    def test_refuses_an_empty_comment_an_unknown_task_or_author_and_a_closed_feature(self):
-        self.create(tasks=TASKS[:1])
-        self.refused("empty", self.comment, "T1", "review", " ")
-        self.refused("unknown task 'T9'", self.comment, "T9", "review", REJECTED)
-        self.refused("review, user", self.comment, "T1", "tester", REJECTED)
+    def test_refuses_an_empty_comment_an_unknown_task_and_a_closed_feature(self):
+        self.create(tasks=TASKS[:1], real_test=False)
+        self.refused("empty", self.comment, "T1", " ")
+        self.refused("unknown task 'T9'", self.comment, "T9", REJECTED)
         self.finish("T1")
         with patch.object(progress, "run_tests", return_value=PASS):
             progress.verify(self.root)
-        self.refused("closed", self.comment, "T1", "user", FAILED)
-        self.assertEqual((self.stored()["review_comments"], self.stored()["user_comments"]), ([], []))
+        self.refused("closed", self.comment, "T1", REJECTED)
+        self.assertEqual(self.stored()["review_comments"], [])
 
     def test_refuses_a_comment_that_is_not_a_rejection(self):
         self.create(tasks=TASKS[:1])
-        self.refused("first line is REJECTED", self.comment, "T1", "review", "APPROVED\n- test_a\n- test_b")
-        self.refused("first line is FAILED", self.comment, "T1", "user", "PASSED\n- B1: ran it -> ok")
-        self.refused("first line is REJECTED", self.comment, "T1", "review", FAILED)
-        self.assertEqual((self.stored()["review_comments"], self.stored()["user_comments"]), ([], []))
+        self.refused("first line is REJECTED", self.comment, "T1", "APPROVED\n- test_a\n- test_b")
+        self.refused("first line is REJECTED", self.comment, "T1", FAILED)
+        self.assertEqual(self.stored()["review_comments"], [])
 
 
 class SummaryTest(Base):
     def run_feature(self):
-        """T1 is rejected once by the reviewer, T2 once by the real tester, then both are done."""
-        self.create(tasks=ALONE)
-        with patch.object(progress, "_now", side_effect=T1_TIMES + T2_TIMES + T2_TIMES[3:4]):
+        """T1 is rejected once by the reviewer, then T1 and T2 are done. The feature has no real test."""
+        self.create(tasks=ALONE, real_test=False)
+        with patch.object(progress, "_now", side_effect=T1_TIMES[:5] + T2_TIMES[:3]):
             self.move("T1", "dev", "review")
             self.move("T1", "dev", note=REJECTED)
-            self.move("T1", "review", "real-testing", "done")
-            self.move("T2", "dev", "review", "real-testing")
-            self.move("T2", "dev", note=FAILED)
-            self.move("T2", "review", "real-testing", "done")
-            progress.comment(self.root, "login", "T2", "user", FAILED)
+            self.move("T1", "review", "done")
+            self.move("T2", "dev", "review", "done")
         with patch.object(progress, "_now", return_value=T1_TIMES[2]):
-            progress.comment(self.root, "login", "T1", "review", REJECTED)
+            progress.comment(self.root, "login", "T1", REJECTED)
 
     def test_gives_the_attempts_the_time_and_the_comments_of_each_task(self):
         self.run_feature()
         result = progress.summary(self.root, "login")
-        self.assertEqual({key: result[key] for key in ("feature", "status", "finished", "seconds")},
-                         {"feature": "login", "status": "open", "finished": True, "seconds": 3300})
+        self.assertEqual({key: result[key] for key in ("feature", "status", "finished", "seconds", "real_tests")},
+                         {"feature": "login", "status": "open", "finished": True, "seconds": 2520, "real_tests": []})
         self.assertEqual(result["tasks"], [
             {"id": "T1", "title": "Reject an empty password", "status": "done", "attempts": 2, "rejections": 1,
-             "seconds": 1800, "seconds_by_status": {"dev": 1080, "review": 420, "real-testing": 300}, "closed": "",
-             "review_comments": [{"time": T1_TIMES[2], "comment": REJECTED}], "user_comments": []},
-            {"id": "T2", "title": "Hash the password", "status": "done", "attempts": 2, "rejections": 1,
-             "seconds": 1500, "seconds_by_status": {"dev": 930, "review": 150, "real-testing": 420}, "closed": "",
-             "review_comments": [], "user_comments": [{"time": T2_TIMES[3], "comment": FAILED}]},
+             "seconds": 1500, "seconds_by_status": {"dev": 1080, "review": 420}, "closed": "",
+             "review_comments": [{"time": T1_TIMES[2], "comment": REJECTED}]},
+            {"id": "T2", "title": "Hash the password", "status": "done", "attempts": 1, "rejections": 0,
+             "seconds": 720, "seconds_by_status": {"dev": 600, "review": 120}, "closed": "",
+             "review_comments": []},
         ])
         self.assertEqual(result["table"].splitlines(), [
-            "| Task | Title | Attempts | Time | Developer | Reviewer | Real tester |",
-            "|---|---|---|---|---|---|---|",
-            "| T1 | Reject an empty password | 2 | 30m 00s | 18m 00s | 7m 00s | 5m 00s |",
-            "| T2 | Hash the password | 2 | 25m 00s | 15m 30s | 2m 30s | 7m 00s |",
+            "| Task | Title | Attempts | Time | Developer | Reviewer |",
+            "|---|---|---|---|---|---|",
+            "| T1 | Reject an empty password | 2 | 25m 00s | 18m 00s | 7m 00s |",
+            "| T2 | Hash the password | 1 | 12m 00s | 10m 00s | 2m 00s |",
             "",
-            "Total time: 55m 00s, from the first start to the last done.",
+            "Total time: 42m 00s, from the first start to the last done.",
         ])
+
+    def test_a_feature_whose_real_test_has_not_passed_is_not_finished(self):
+        self.create(tasks=TASKS[:1])
+        self.finish("T1")
+        self.assertFalse(progress.summary(self.root, "login")["finished"])
+        self.real_test()
+        self.assertTrue(progress.summary(self.root, "login")["finished"])
 
     def test_a_time_that_the_history_does_not_hold_is_unknown(self):
         self.create(tasks=ALONE)
@@ -622,20 +772,33 @@ class SummaryTest(Base):
         result = progress.summary(self.root, "login")
         self.assertEqual((result["seconds"], result["finished"]), (None, False))
         self.assertEqual(result["table"].splitlines()[2:], [
-            "| T1 | Reject an empty password | 2 | unknown | unknown | unknown | unknown |",
-            "| T2 | Hash the password | 1 | unknown | unknown | unknown | unknown |",
+            "| T1 | Reject an empty password | 2 | unknown | unknown | unknown |",
+            "| T2 | Hash the password | 1 | unknown | unknown | unknown |",
             "",
             "Total time: unknown, from the first start to the last done.",
         ])
 
+    def test_a_real_test_of_a_feature_whose_tasks_keep_no_time_has_an_unknown_time(self):
+        self.create(tasks=TASKS[:1])
+        data = self.stored()
+        data["tasks"][0].update(status="done")  # Developed before the tool kept the times.
+        (self.specs / "login" / "progress.json").write_text(json.dumps(data, indent=2) + "\n")
+        self.real_test()
+        result = progress.summary(self.root, "login")
+        self.assertEqual((self.stored()["real_tests"][0]["started"], result["real_tests"][0]["seconds"]), (None, None))
+        self.assertEqual(result["table"].splitlines()[-3:], [
+            "Real test of the whole feature: 1 run, unknown (0 failed, 1 passed).",
+            "",
+            "Total time: unknown, from the first start to the last real test."])
+
     def test_a_task_not_started_has_no_attempt_and_a_long_time_counts_the_hours(self):
         self.create(tasks=ALONE)
         with patch.object(progress, "_now", side_effect=["2026-12-01T08:00:00Z", "2026-12-01T09:30:05Z",
-                                                         "2026-12-01T09:30:50Z", "2026-12-01T10:00:00Z"]):
+                                                         "2026-12-01T10:00:00Z"]):
             self.finish("T1")
         rows = progress.summary(self.root, "login")["table"].splitlines()
-        self.assertEqual(rows[2:4], ["| T1 | Reject an empty password | 1 | 2h 00m | 1h 30m | 45s | 29m 10s |",
-                                     "| T2 | Hash the password | 0 | unknown | unknown | unknown | unknown |"])
+        self.assertEqual(rows[2:4], ["| T1 | Reject an empty password | 1 | 2h 00m | 1h 30m | 29m 55s |",
+                                     "| T2 | Hash the password | 0 | unknown | unknown | unknown |"])
 
     def test_a_task_closed_directly_gives_its_note_and_counts_only_the_runs_of_the_developer(self):
         self.create(tasks=ALONE)
@@ -645,10 +808,10 @@ class SummaryTest(Base):
             self.close("T2")
         tasks = progress.summary(self.root, "login")["tasks"]
         self.assertEqual([(t["closed"], t["attempts"], t["seconds"], t["seconds_by_status"]) for t in tasks], [
-            (CLOSED, 0, None, None), (CLOSED, 1, 120, {"dev": 120, "review": 0, "real-testing": 0})])
+            (CLOSED, 0, None, None), (CLOSED, 1, 120, {"dev": 120, "review": 0})])
         self.assertEqual(progress.summary(self.root, "login")["table"].splitlines()[2:4], [
-            "| T1 | Reject an empty password | 0 | unknown | unknown | unknown | unknown |",
-            "| T2 | Hash the password | 1 | 2m 00s | 2m 00s | 0s | 0s |"])
+            "| T1 | Reject an empty password | 0 | unknown | unknown | unknown |",
+            "| T2 | Hash the password | 1 | 2m 00s | 2m 00s | 0s |"])
 
 
 class BranchTest(GitBase):
@@ -698,7 +861,7 @@ class CommitTest(GitBase):
         self.create(tasks=ALONE)
         self.move("T1", "dev")
         (self.root / "password.py").write_text("def check(): ...\n")
-        result, _ = self.move("T1", "review", "real-testing", "done")
+        result, _ = self.move("T1", "review", "done")
         self.assertEqual(self.subjects(), ["login T1: Reject an empty password", "initial"])
         self.assertEqual(result["commit"], git(self.root, "rev-parse", "--short", "HEAD"))
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
@@ -706,18 +869,18 @@ class CommitTest(GitBase):
 
     def test_only_the_move_to_done_commits(self):
         self.create()
-        result, _ = self.move("T1", "dev", "review", "real-testing")
+        result, _ = self.move("T1", "dev", "review")
         self.assertNotIn("commit", result)
         self.assertEqual(self.subjects(), ["initial"])
 
     def test_refuses_done_when_the_commit_fails(self):
         self.create(tasks=ALONE)
-        self.move("T1", "dev", "review", "real-testing")
+        self.move("T1", "dev", "review")
         (self.root / "password.py").write_text("def check(): ...\n")
         self.refuse_every_commit()
         self.refused("lint failed", self.move, "T1", "done")
         task = self.stored()["tasks"][0]
-        self.assertEqual((task["status"], "real_testing" in task), ("real-testing", False))
+        self.assertEqual((task["status"], "review" in task), ("review", False))
         self.assertEqual(self.subjects(), ["initial"])
 
     def test_done_with_nothing_to_commit_gives_no_commit(self):
@@ -740,15 +903,17 @@ class CommitTest(GitBase):
         self.assertEqual(self.finish("T1")[0]["commit"], "")
         self.assertEqual((self.subjects(), git(self.root, "symbolic-ref", "--short", "HEAD")), (["initial"], "main"))
 
-    def test_done_from_review_commits_the_work_of_a_task_with_no_real_test(self):
-        self.create(tasks=ALONE, real_test=False)
-        self.move("T1", "dev")
-        (self.root / "login.py").write_text("def login(): pass\n")
-        self.move("T1", "review")
-        result, _ = self.move("T1", "done", note=REVIEW)
-        self.assertEqual(self.subjects(), ["login T1: Reject an empty password", "initial"])
+    def test_a_fix_task_of_the_real_test_is_one_commit_and_its_file_is_not_in_the_project(self):
+        self.create(tasks=TASKS[:1])
+        self.finish("T1")
+        self.real_test(FAILED)
+        self.assertEqual((self.subjects(), git(self.root, "status", "--porcelain")), (["initial"], ""))
+        self.move("FIX1", "dev")
+        (self.root / "lock.py").write_text("def lock(): ...\n")
+        result, _ = self.move("FIX1", "review", "done")
+        self.assertEqual(self.subjects(), ["login FIX1: Fix the remarks of the real test 1", "initial"])
         self.assertEqual(result["commit"], git(self.root, "rev-parse", "--short", "HEAD"))
-        self.assertEqual(git(self.root, "status", "--porcelain"), "")
+        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "lock.py")
 
     def test_a_direct_close_commits_the_work_of_the_task_as_done_does(self):
         self.create(tasks=ALONE)
@@ -779,7 +944,7 @@ class BuildFolderTest(GitBase):
         self.create(tasks=ALONE)
         self.move("T1", "dev")
         self.write(*names)
-        self.move("T1", "review", "real-testing", "done")
+        self.move("T1", "review", "done")
         return git(self.root, "show", "--name-only", "--format=", "HEAD").splitlines()
 
     def test_done_leaves_the_build_folders_out_of_the_commit(self):
@@ -817,7 +982,7 @@ class BuildFolderTest(GitBase):
         self.move("T1", "dev")
         self.write("build/app.o")
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
-        self.move("T1", "review", "real-testing", "done")
+        self.move("T1", "review", "done")
         self.finish("T2")
         lines = exclude.read_text().splitlines()
         self.assertEqual((lines[0], lines.count("build/"), lines.count("cmake-build-*/")), ("*.tmp", 1, 1))
@@ -841,9 +1006,9 @@ class WorktreeTest(GitBase):
 
     def merge_then_fail(self, task_id):
         """Ask done for a task: its worktree is merged, then the tests fail in the root. Return its commit."""
-        self.move(task_id, "review", "real-testing")
+        self.move(task_id, "review")
         with patch.object(progress, "run_tests", side_effect=[PASS, FAIL]):
-            self.refused("failed (exit 1)", progress.update, self.root, "login", task_id, "done", REAL_TEST)
+            self.refused("failed (exit 1)", progress.update, self.root, "login", task_id, "done", REVIEW)
         return git(self.root, "rev-parse", "--short", "HEAD")
 
     def test_dev_gives_a_worktree_to_each_task_that_can_run_with_another(self):
@@ -860,7 +1025,7 @@ class WorktreeTest(GitBase):
         self.develop("T1", "one.txt", "1\n")
         self.develop("T2", "two.txt", "2\n")
         self.refused("not done: T1", self.move, "T3", "dev")
-        self.move("T1", "review", "real-testing", "done")
+        self.move("T1", "review", "done")
         tree = self.develop("T3", "three.txt", "3\n")
         self.assertEqual(((tree / "one.txt").read_text(), (tree / "two.txt").exists()), ("1\n", False))
 
@@ -868,7 +1033,7 @@ class WorktreeTest(GitBase):
         self.create(tasks=[TASKS[0], {**TASKS[1], "depends_on": ["T1"]}, {**TASKS[2], "depends_on": ["T1"]}])
         self.assertNotIn("worktree", self.move("T1", "dev")[0])
         (self.root / "one.txt").write_text("1\n")
-        self.move("T1", "review", "real-testing", "done")
+        self.move("T1", "review", "done")
         trees = [self.develop("T2", "two.txt", "2\n"), self.develop("T3", "three.txt", "3\n")]
         self.assertEqual([(tree / "one.txt").read_text() for tree in trees], ["1\n", "1\n"])
 
@@ -905,18 +1070,18 @@ class WorktreeTest(GitBase):
             (tree / name).write_text("x\n")
         (self.root / "build").mkdir()
         (self.root / "build" / "app.o").write_text("x\n")
-        self.move("T1", "review", "real-testing", "done")
+        self.move("T1", "review", "done")
         self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "one.txt")
 
     def test_done_merges_the_worktree_in_the_one_commit_of_the_task(self):
         first, second = self.develop("T1", "one.txt", "1\n"), self.develop("T2", "two.txt", "2\n")
-        result, run = self.move("T1", "review", "real-testing", "done")
+        result, run = self.move("T1", "review", "done")
         self.assertEqual([call.args[1] for call in run.call_args_list], [first, self.root])
         self.assertEqual((result["status"], "worktree" in result, first.exists()), ("done", False, False))
         self.assertNotIn("worktree", self.stored()["tasks"][0])
         self.assertEqual(result["commit"], git(self.root, "rev-parse", "--short", "HEAD"))
         self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "one.txt")
-        self.move("T2", "review", "real-testing", "done")
+        self.move("T2", "review", "done")
         self.assertEqual(self.subjects(), ["login T2: Hash the password", "login T1: Reject an empty password",
                                            "base", "initial"])
         self.assertEqual((git(self.root, "status", "--porcelain"), git(self.root, "branch", "--show-current")),
@@ -925,27 +1090,27 @@ class WorktreeTest(GitBase):
         self.assertEqual((git(self.root, "branch", "--list", "tdd/*"), second.exists()), ("", False))
         self.assertFalse((self.root / ".worktrees").exists())
 
-    def test_done_from_review_merges_the_worktree_of_a_task_with_no_real_test(self):
-        progress.set_real_test(self.root, "login", False)
-        first = self.develop("T1", "one.txt", "1\n")
+    def test_the_real_test_comes_when_every_worktree_is_merged_in_the_root(self):
+        self.create(tasks=TASKS[:2])
+        self.develop("T1", "one.txt", "1\n")
         self.develop("T2", "two.txt", "2\n")
-        self.move("T1", "review")
-        result, run = self.move("T1", "done", note=REVIEW)
-        self.assertEqual([call.args[1] for call in run.call_args_list], [first, self.root])
-        self.assertEqual((result["status"], "worktree" in result, first.exists()), ("done", False, False))
-        self.assertEqual(self.subjects()[0], "login T1: Reject an empty password")
-        self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "one.txt")
+        self.move("T1", "review", "done")
+        self.assertFalse(progress.next_tasks(self.root, "login")["real_test_now"])
+        self.move("T2", "review", "done")
+        self.assertTrue(progress.next_tasks(self.root, "login")["real_test_now"])
+        self.assertEqual(sorted(path.name for path in self.root.glob("*.txt")), ["app.txt", "one.txt", "two.txt"])
+        self.assertFalse((self.root / ".worktrees").exists())
 
     def test_done_sends_a_merge_conflict_back_to_dev_with_the_conflict_as_note(self):
         self.develop("T1", "app.txt", "one\n")
         tree = self.develop("T2", "app.txt", "two\n")
-        self.move("T1", "review", "real-testing", "done")
+        self.move("T1", "review", "done")
         head = git(self.root, "rev-parse", "HEAD")
-        result, run = self.move("T2", "review", "real-testing", "done")
+        result, run = self.move("T2", "review", "done")
         self.assertEqual((result["status"], result["rejections"]), ("dev", 1))
         self.assertNotIn("escalate", result)
         self.assertEqual([entry["status"] for entry in self.stored()["tasks"][1]["history"]],
-                         ["dev", "review", "real-testing", "dev"])
+                         ["dev", "review", "dev"])
         self.assertEqual(result["note"], "app.txt: merge conflict with the last commit of the project root -> in the "
                          f"worktree .worktrees/login/T2, run `git merge {head}`, keep the work of both sides and make "
                          "the tests pass")
@@ -955,17 +1120,17 @@ class WorktreeTest(GitBase):
         run.assert_not_called()
         subprocess.run(["git", "merge", head], cwd=tree, capture_output=True)
         (tree / "app.txt").write_text("one and two\n")
-        self.assertEqual(self.move("T2", "review", "real-testing", "done")[0]["status"], "done")
+        self.assertEqual(self.move("T2", "review", "done")[0]["status"], "done")
         self.assertEqual((self.root / "app.txt").read_text(), "one and two\n")
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
 
     def test_done_runs_the_tests_in_the_worktree_before_the_root_changes(self):
         tree = self.develop("T1", "one.txt", "1\n")
-        self.move("T1", "review", "real-testing")
+        self.move("T1", "review")
         self.refused("failed in the worktree .worktrees/login/T1", self.move, "T1", "done", tests=FAIL)
         self.refused("test_lock ... FAILED", self.move, "T1", "done", tests=FAIL)
         self.assertEqual((self.subjects()[0], tree.exists()), ("base", True))
-        self.assertEqual(self.stored()["tasks"][0]["status"], "real-testing")
+        self.assertEqual(self.stored()["tasks"][0]["status"], "review")
 
     def test_done_can_be_asked_again_when_the_tests_fail_in_the_root_after_the_merge(self):
         self.develop("T1", "one.txt", "1\n")
@@ -980,7 +1145,7 @@ class WorktreeTest(GitBase):
         tree = self.develop("T4", "four.txt", "4\n")
         self.develop("T8", "eight.txt", "8\n")
         merged = self.merge_then_fail("T4")
-        self.move("T8", "review", "real-testing", "done")
+        self.move("T8", "review", "done")
         head = git(self.root, "rev-parse", "HEAD")
         result, run = self.move("T4", "done")
         self.assertEqual([call.args[1] for call in run.call_args_list], [self.root])
@@ -996,7 +1161,7 @@ class WorktreeTest(GitBase):
         tree = self.develop("T1", "one.txt", "1\n")
         self.develop("T2", "two.txt", "2\n")
         merged = self.merge_then_fail("T1")
-        self.move("T2", "review", "real-testing", "done")
+        self.move("T2", "review", "done")
         head = git(self.root, "rev-parse", "HEAD")
         git(tree, "merge", "--quiet", "--no-edit", head)  # What a refused done left in the worktree.
         result, run = self.move("T1", "done")
@@ -1009,10 +1174,10 @@ class WorktreeTest(GitBase):
         git(first, "commit", "--quiet", "--all", "--message", "a commit of the developer")
         tree = self.develop("T2", "app.txt", "two\n")
         merged = self.merge_then_fail("T1")
-        self.assertEqual(self.move("T2", "review", "real-testing", "done")[0]["status"], "dev")
+        self.assertEqual(self.move("T2", "review", "done")[0]["status"], "dev")
         subprocess.run(["git", "merge", merged], cwd=tree, capture_output=True)
         (tree / "app.txt").write_text("one and two\n")
-        self.move("T2", "review", "real-testing", "done")
+        self.move("T2", "review", "done")
         result, _ = self.move("T1", "done")
         self.assertEqual((result["status"], result["commit"], result["rejections"]), ("done", merged, 0))
         self.assertEqual((self.root / "app.txt").read_text(), "one and two\n")
@@ -1021,18 +1186,18 @@ class WorktreeTest(GitBase):
 
     def test_done_can_be_asked_again_when_the_commit_fails_in_the_root_after_the_merge(self):
         tree = self.develop("T1", "one.txt", "1\n")
-        self.move("T1", "review", "real-testing")
+        self.move("T1", "review")
         (self.root / "notes.txt").write_text("written in the root while the task was in its worktree\n")
         self.refuse_every_commit()
         self.refused("lint failed", self.move, "T1", "done")
-        self.assertEqual((self.stored()["tasks"][0]["status"], tree.exists()), ("real-testing", True))
+        self.assertEqual((self.stored()["tasks"][0]["status"], tree.exists()), ("review", True))
         (self.root / ".git" / "hooks" / "pre-commit").unlink()
         self.assertEqual(self.move("T1", "done")[0]["status"], "done")
         self.assertEqual(self.subjects()[:2], ["login T1: Reject an empty password", "base"])
 
     def test_done_refuses_a_merge_that_git_cannot_start(self):
         tree = self.develop("T1", "one.txt", "1\n")
-        self.move("T1", "review", "real-testing")
+        self.move("T1", "review")
         git(tree, "checkout", "--quiet", "--orphan", "other")
         git(tree, "commit", "--quiet", "-m", "no common history")
         self.refused("unrelated histories", self.move, "T1", "done")
@@ -1049,14 +1214,14 @@ class WorktreeTest(GitBase):
         tree = self.develop("T1", "one.txt", "1\n")
         (tree / "specs").mkdir()
         (tree / "specs" / "api.md").write_text("a file of the project\n")
-        self.move("T1", "review", "real-testing", "done")
+        self.move("T1", "review", "done")
         self.assertEqual(git(self.root, "show", "--name-only", "--format=", "HEAD"), "one.txt\nspecs/api.md")
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
 
     def test_done_refuses_a_worktree_that_holds_no_change(self):
-        self.move("T1", "dev", "review", "real-testing")
+        self.move("T1", "dev", "review")
         self.refused("holds no change", self.move, "T1", "done")
-        self.assertEqual(self.stored()["tasks"][0]["status"], "real-testing")
+        self.assertEqual(self.stored()["tasks"][0]["status"], "review")
 
     def test_a_direct_close_merges_the_worktree_in_the_one_commit_of_the_task(self):
         first = self.develop("T1", "one.txt", "1\n")
@@ -1151,7 +1316,8 @@ class StatusTest(Base):
         self.finish("T1")
         self.move("T2", "dev", "review", "dev", note="No test for the empty string.")
         result = progress.status(self.root, "login")
-        self.assertEqual(result["counts"], {"new": 1, "dev": 1, "review": 0, "real-testing": 0, "done": 1})
+        self.assertEqual(result["counts"], {"new": 1, "dev": 1, "review": 0, "done": 1})
+        self.assertEqual((result["real_test_now"], result["real_tests"]), (False, []))
         self.assertEqual((result["remaining"], result["finished"], result["status"]), (["T2", "T3"], False, "open"))
         self.assertEqual(result["tasks"], {"T1": "done", "T2": "dev", "T3": "new"})
         self.assertEqual(result["rejections"], {"T1": 0, "T2": 1, "T3": 0})
@@ -1223,15 +1389,28 @@ class VerifyTest(Base):
         self.assertEqual(self.verify()[0][0], "FAIL: login: task T1 is 'dev', not 'done'")
 
     def test_closes_the_feature_when_all_done_and_tests_pass(self):
-        self.create(tasks=TASKS[:1])
+        self.create(tasks=TASKS[:1], real_test=False)
         self.finish("T1")
         self.assertEqual(self.verify()[0], [])
         self.assertEqual(self.stored()["status"], "closed")
         self.verify()[1].assert_not_called()
         self.refused("closed", self.create, tasks=TASKS[:1])
 
-    def test_reports_failing_tests_and_keeps_the_feature_open(self):
+    def test_keeps_the_feature_open_until_its_real_test_has_passed(self):
         self.create(tasks=TASKS[:1])
+        self.finish("T1")
+        lines, run = self.verify()
+        self.assertEqual(lines, ["FAIL: login: every task is done, but the real test of the whole feature has not "
+                                 "passed"])
+        run.assert_not_called()
+        self.real_test(FAILED)
+        self.assertEqual(self.verify()[0], ["FAIL: login: task FIX1 is 'new', not 'done'"])
+        self.finish("FIX1")
+        self.real_test()
+        self.assertEqual((self.verify()[0], self.stored()["status"]), ([], "closed"))
+
+    def test_reports_failing_tests_and_keeps_the_feature_open(self):
+        self.create(tasks=TASKS[:1], real_test=False)
         self.finish("T1")
         lines, _ = self.verify(tests=FAIL)
         self.assertEqual(lines[0], "FAIL: login: test command failed: run-tests")
@@ -1241,7 +1420,7 @@ class VerifyTest(Base):
 
 class CloseTest(GitBase, VerifyTest):
     def test_closing_commits_nothing(self):
-        self.create(tasks=TASKS[:1])
+        self.create(tasks=TASKS[:1], real_test=False)
         self.finish("T1")
         (self.root / "notes.txt").write_text("not for a commit\n")
         (self.specs / "login" / "summary.md").write_text("# Summary: login\n")
@@ -1258,12 +1437,16 @@ class PullRequestTest(GitBase):
                 patch.object(progress, "open_pull_request", return_value=opened) as opener:
             return progress.pull_request(self.root, "login"), opener
 
+    def create(self, **options):
+        """The features of these tests have no real test: one test below is about the real test."""
+        return super().create(**{"real_test": False, **options})
+
     def develop(self, *task_ids):
         """Finish each task with one file of work, so that it has a commit."""
         for task_id in task_ids:
             self.move(task_id, "dev")
             (self.root / f"{task_id}.txt").write_text("work\n")
-            self.move(task_id, "review", "real-testing", "done")
+            self.move(task_id, "review", "done")
 
     def test_closes_the_feature_pushes_the_branch_and_opens_the_pull_request(self):
         self.create(tasks=ALONE)
@@ -1300,6 +1483,15 @@ class PullRequestTest(GitBase):
         self.finish("T2")
         self.refused("login: test command failed: run-tests\n  test_lock ... FAILED", self.pull_request, tests=FAIL)
         self.assertEqual((self.stored()["status"], git(self.remote, "branch", "--list", "feature/*")), ("open", ""))
+
+    def test_refuses_while_the_real_test_of_the_feature_has_not_passed(self):
+        self.create(tasks=TASKS[:1], real_test=True)
+        self.develop("T1")
+        self.refused("login: every task is done, but the real test of the whole feature has not passed",
+                     self.pull_request)
+        self.assertEqual((self.stored()["status"], git(self.remote, "branch", "--list", "feature/*")), ("open", ""))
+        self.real_test()
+        self.assertEqual(self.pull_request()[0]["url"], self.URL)
 
     def test_refuses_to_push_the_default_branch_of_the_remote(self):
         git(self.root, "checkout", "--quiet", "-b", "work")
@@ -1384,14 +1576,27 @@ class CommandLineTest(Base):
         self.run_cli("create", "login", "--test-command", "true", stdin=json.dumps(TASKS[:1]))
         code, out, _ = self.run_cli("review-comment", "login", "T1", REJECTED)
         self.assertEqual((code, json.loads(out)["comment"]), (0, REJECTED))
-        code, out, _ = self.run_cli("user-comment", "login", "T1", FAILED)
-        self.assertEqual((code, json.loads(out)["comment"]), (0, FAILED))
         code, out, _ = self.run_cli("summary", "login")
-        task = json.loads(out)["tasks"][0]
-        self.assertEqual((code, task["review_comments"][0]["comment"], task["user_comments"][0]["comment"]),
-                         (0, REJECTED, FAILED))
-        code, _, err = self.run_cli("user-comment", "login", "T1", " ")
+        self.assertEqual((code, json.loads(out)["tasks"][0]["review_comments"][0]["comment"]), (0, REJECTED))
+        code, _, err = self.run_cli("review-comment", "login", "T1", " ")
         self.assertEqual((code, err), (1, "ERROR: a comment cannot be empty\n"))
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_cli("user-comment", "login", "T1", FAILED)
+
+    def test_real_test_result(self):
+        self.run_cli("create", "login", "--test-command", "true", stdin=json.dumps(TASKS[:1]))
+        code, _, err = self.run_cli("real-test-result", "login", REAL_TEST)
+        self.assertEqual((code, "comes when every task is done: T1 is not done" in err), (1, True))
+        self.run_cli("close-task", "login", "T1", CLOSED)
+        code, out, _ = self.run_cli("next", "login")
+        self.assertEqual((code, json.loads(out)["real_test_now"]), (0, True))
+        code, out, _ = self.run_cli("real-test-result", "login", FAILED)
+        self.assertEqual((code, json.loads(out)["fix_task"]["id"]), (0, "FIX1"))
+        self.run_cli("close-task", "login", "FIX1", CLOSED)
+        code, out, _ = self.run_cli("real-test-result", "login", REAL_TEST)
+        self.assertEqual((code, json.loads(out)), (0, {"feature": "login", "verdict": "PASSED", "finished": True}))
+        code, out, _ = self.run_cli("status", "login")
+        self.assertEqual((code, out.splitlines()[0]), (0, "login (open): 2 of 2 tasks done, real test passed"))
 
     def test_close_task(self):
         self.run_cli("create", "login", "--test-command", "true", stdin=json.dumps(TASKS[:1]))
@@ -1415,17 +1620,13 @@ class CommandLineTest(Base):
         self.assertEqual((code, json.loads(out)["status"]), (0, "done"))
         code, out, _ = self.run_cli("real-test", "login", "on")
         self.assertEqual((code, json.loads(out)), (0, {"feature": "login", "real_test": True}))
-        self.run_cli("update", "login", "T2", "dev")
-        self.run_cli("update", "login", "T2", "review")
-        code, _, err = self.run_cli("update", "login", "T2", "done", "--note", REVIEW)
-        self.assertEqual((code, "allowed: real-testing, dev" in err), (1, True))
         code, out, _ = self.run_cli("real-test", "login", "off")
         self.assertEqual((code, json.loads(out)["real_test"], self.stored()["real_test"]), (0, False, False))
         code, out, _ = self.run_cli("status", "login")
         self.assertEqual((code, out.splitlines()[0]), (0, "login (open, no real test): 1 of 2 tasks done"))
 
     def test_close_feature(self):
-        self.run_cli("create", "login", "--test-command", "true", stdin=json.dumps(TASKS[:1]))
+        self.run_cli("create", "login", "--test-command", "true", "--no-real-test", stdin=json.dumps(TASKS[:1]))
         code, out, err = self.run_cli("close-feature", "login")
         self.assertEqual((code, out, err), (1, "", "ERROR: login: task T1 is 'new', not 'done'\n"))
         self.run_cli("close-task", "login", "T1", CLOSED)
@@ -1441,13 +1642,12 @@ class CommandLineTest(Base):
         self.run_cli("create", "login", "--test-command", "echo boom && exit 3", stdin=json.dumps(TASKS[:1]))
         self.run_cli("update", "login", "T1", "dev")
         self.run_cli("update", "login", "T1", "review")
-        self.run_cli("update", "login", "T1", "real-testing", "--note", REVIEW)
-        code, _, err = self.run_cli("update", "login", "T1", "done", "--note", REAL_TEST)
+        code, _, err = self.run_cli("update", "login", "T1", "done", "--note", REVIEW)
         self.assertEqual(code, 1)
         self.assertIn("boom", err)
         code, out, _ = self.run_cli("verify")
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: login: task T1 is 'real-testing', not 'done'", out)
+        self.assertIn("FAIL: login: task T1 is 'review', not 'done'", out)
 
 
 if __name__ == "__main__":
