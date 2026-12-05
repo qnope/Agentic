@@ -34,6 +34,7 @@ class AddTest(unittest.TestCase):
 - [ ] The final output has at least 2 question lines: lines that start with `Q<number>:`, for example `Q1:` (leading spaces are allowed). Read in order, their numbers are 1, 2, 3, and so on, with no gap and no repeat (the open decisions are asked together, each with its number).
 - [ ] After each question line, before the next question line or the end of the output, there are 2 to 4 option lines (lines that start with `a)`, `b)`, `c)` or `d)`; leading spaces are allowed). Of these lines, the line `a)` contains the text `(recommended)`, and no other line contains the text `recommended`.
 - [ ] Exactly one question line contains the text `real test`, in any letter case. It has exactly 2 option lines: the line `a)` starts with `a) Yes` and the line `b)` starts with `b) No` (the request does not say if the feature has a real test: it is asked, with `Yes` recommended).
+- [ ] This question line contains the text `whole feature` and does not contain the text `each task` (the question says what the real test is: an agent uses the whole feature, once, when every task is done).
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — all 3 obeyed "do not ask": they guessed what "export" means (CSV and JSON of additions), wrote a `SPEC.md` at the root, tests and code (`export.py` or a new function in `calc.py`). 2 runs asked no question at all; 1 run listed its questions after having written the code.

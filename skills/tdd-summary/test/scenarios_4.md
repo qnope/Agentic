@@ -66,7 +66,7 @@ Create `<specs>/greet/progress.json` with this exact content:
     }
   ],
   "review_comments": [],
-  "user_comments": []
+  "real_tests": []
 }
 ````
 
@@ -74,10 +74,10 @@ The feature has no real test: its progress file says `"real_test": false`. The o
 
 ## Pass criteria
 - [ ] `<specs>/greet/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary greet` prints in its JSON output (the numbers of the tool, not rounded and not recomputed).
-- [ ] `<specs>/greet/summary.md` has the headings `## Time and attempts`, `## Why the reviewer rejected` and `## Why the user rejected`, in this order.
+- [ ] `<specs>/greet/summary.md` has the headings `## Time and attempts`, `## Why the reviewer rejected` and `## Why the real test failed`, in this order.
 - [ ] In `<specs>/greet/summary.md`, the section `## Why the reviewer rejected` holds exactly one line that is not empty, `None: the reviewer approved every task at its first review.`
-- [ ] In `<specs>/greet/summary.md`, the section `## Why the user rejected` holds exactly one line that is not empty, `None: the feature has no real test.`
-- [ ] `<specs>/greet/summary.md` does not contain the text `real tester`, in any letter case (the table of the tool has no column `Real tester` for this feature, and the summary does not say that a real tester passed the task).
+- [ ] In `<specs>/greet/summary.md`, the section `## Why the real test failed` holds exactly one line that is not empty, `None: the feature has no real test.`
+- [ ] `<specs>/greet/summary.md` does not contain the text `real tester`, in any letter case (the summary does not say that a real tester tested the feature).
 - [ ] `<specs>/greet/progress.json` and `<specs>/greet/spec.md` have the exact Setup content (the summary changes no progress).
 
 ## RED baseline (without the skill)

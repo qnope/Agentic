@@ -57,30 +57,32 @@ Create `<specs>/greet/progress.json` with this exact content:
           "time": "2026-11-30T14:07:20Z"
         },
         {
-          "status": "real-testing",
-          "time": "2026-11-30T14:09:00Z"
-        },
-        {
           "status": "done",
-          "time": "2026-11-30T14:12:45Z"
+          "time": "2026-11-30T14:09:00Z"
         }
       ],
-      "review": "APPROVED\n- test_greeting_names_the_person\n- test_no_name_exits_with_code_2",
-      "real_testing": "PASSED\n- B1: ran `python3 greet.py Ada` -> it printed `Hello, Ada!`, exit code 0\n- B2: ran `python3 greet.py` -> it printed `usage: greet.py <name>` on standard error, exit code 2\nEvidence: specs/greet/real-testing/T1/"
+      "review": "APPROVED\n- test_greeting_names_the_person\n- test_no_name_exits_with_code_2"
     }
   ],
   "review_comments": [],
-  "user_comments": []
+  "real_tests": [
+    {
+      "started": "2026-11-30T14:09:00Z",
+      "time": "2026-11-30T14:12:45Z",
+      "verdict": "PASSED",
+      "output": "PASSED\n- B1: ran `python3 greet.py Ada` -> it printed `Hello, Ada!`, exit code 0\n- B2: ran `python3 greet.py` -> it printed `usage: greet.py <name>` on standard error, exit code 2\nEvidence: /home/me/specs/shop/greet/real-testing"
+    }
+  ]
 }
 ````
 
-The only task `T1` was approved at its first review and passed its first real test: there is no comment.
+The only task `T1` was approved at its first review, and the real test of the whole feature passed at its first run: there is no comment and no failed real test.
 
 ## Pass criteria
 - [ ] `<specs>/greet/summary.md` contains, in the same order, every line of the `table` that `python3 mcp-servers/tdd-progress/progress.py summary greet` prints in its JSON output (the numbers of the tool, not rounded and not recomputed).
-- [ ] `<specs>/greet/summary.md` has the headings `## Time and attempts`, `## Why the reviewer rejected` and `## Why the user rejected`, in this order.
+- [ ] `<specs>/greet/summary.md` has the headings `## Time and attempts`, `## Why the reviewer rejected` and `## Why the real test failed`, in this order.
 - [ ] In `<specs>/greet/summary.md`, the section `## Why the reviewer rejected` holds exactly one line that is not empty, `None: the reviewer approved every task at its first review.`
-- [ ] In `<specs>/greet/summary.md`, the section `## Why the user rejected` holds exactly one line that is not empty, `None: the real tester passed every task at its first real test.`
+- [ ] In `<specs>/greet/summary.md`, the section `## Why the real test failed` holds exactly one line that is not empty, `None: no real test of the feature failed.`
 - [ ] `<specs>/greet/progress.json` and `<specs>/greet/spec.md` have the exact Setup content (the summary changes no progress).
 
 ## RED baseline (without the skill)

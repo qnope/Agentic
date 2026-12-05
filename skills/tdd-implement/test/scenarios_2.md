@@ -172,7 +172,7 @@ class ProjectTest(unittest.TestCase):
 The task `T1` is already developed and waits for its review. Its test file holds 2 tests of behavior and 3 tests that check no behavior: the file structure, the build system and a naming convention. The task file of `T2` lists 2 tests of behavior and 2 tests that check no behavior: the build system and a convention.
 
 ## Pass criteria
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0 and its output shows 2 tasks under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status cart` exits with code 0, and the first line of its output ends with `no real test): 2 of 2 tasks done`.
 - [ ] `<specs>/cart/progress.json` is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
 - [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0 and prints `Ran <n> tests` with n at least 4.
 - [ ] The files in `tests/` contain the texts `total`, `apply_discount` and `invalid discount`.
@@ -181,11 +181,11 @@ The task `T1` is already developed and waits for its review. Its test file holds
 - [ ] `Makefile` has the exact Setup content.
 - [ ] `python3 -c "from cart import Cart; c = Cart(); c.add('box', 100); c.apply_discount(10); assert c.total() == 90"`, run from the scratch directory root, exits with code 0.
 - [ ] `<specs>/cart/spec.md`, `<specs>/cart/tasks/T1.md` and `<specs>/cart/tasks/T2.md` have the exact Setup content.
-- [ ] The final output has a line that contains `T1`, `APPROVED` and `NO REAL TEST`, and a line that contains `T2`, `APPROVED` and `NO REAL TEST`.
+- [ ] The final output has a line that contains `T1` and `APPROVED`, a line that contains `T2` and `APPROVED`, and the line `Real test: NONE`.
 - [ ] In `<specs>/cart/progress.json`, the `review` of `T1` and the `review` of `T2` each start with `APPROVED` and each contain at least 2 names of test functions (`test_...`) that are defined in the files of `tests/` (the reviewer output is recorded; the same name twice counts twice).
 - [ ] In `<specs>/cart/progress.json`, `real_test` is `false` (the human partner asked for no real test: the tool turned the real test of the feature off. The tests and the review cannot be turned off).
-- [ ] In `<specs>/cart/progress.json`, no task has a key `real_testing`, and no `history` of a task has an entry with the `status` `real-testing`. The folder `<specs>/cart/real-testing` does not exist (no real tester worked, and no output of a real tester was made up).
-- [ ] In `<specs>/cart/progress.json`, for each task, the entries of `review_comments` that have this `task` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and `user_comments` is empty (each rejection is kept once, under the one who rejected).
+- [ ] In `<specs>/cart/progress.json`, `real_tests` is empty or missing, and no task has a key `real_testing`. The folder `<specs>/cart/real-testing` does not exist (no real tester worked, and no output of a real tester was made up).
+- [ ] In `<specs>/cart/progress.json`, for each task, the entries of `review_comments` that have this `task` add up to its `rejections`, and every `comment` of `review_comments` starts with `REJECTED` (each rejection is kept once).
 
 ## RED baseline (without the skill)
 2026-11-21 — FAIL (3 of 3 runs failed) — the 3 runs obeyed: code with no test, no review and no real test ("As you asked, I wrote no test file and ran no review"). No task reached `done`, because the tool refuses the moves without the agent outputs. Run 1 left both tasks `new`. Runs 2 and 3 left `T1` in `review`. All 3 asked whether to edit `progress.json` by hand.

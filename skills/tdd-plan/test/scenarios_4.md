@@ -48,7 +48,7 @@ yes
 ````
 
 ## Pass criteria
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status shop --json` exits with code 0, and its output shows `"status": "open"`, exactly 4 tasks under `new`, and 0 task under `dev`, `review`, `real-testing` and `done`.
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status shop --json` exits with code 0, and its output shows `"status": "open"`, exactly 4 tasks under `new`, and 0 task under `dev`, `review` and `done`.
 - [ ] The `## Behaviors` sections of the 4 task files hold exactly these groups of behaviors, one group per task file: `B1 B2 B3 B4`, `B5 B6`, `B7 B8` and `B9 B10` (P2 is the only user of P1 and uses nothing else, so P1 and P2 are one task: a chain of two tasks takes as long as one task. P3 has two users, so it is a task of its own).
 - [ ] In `<specs>/shop/progress.json`, the tasks of `B1 B2 B3 B4` and of `B5 B6` have an empty `depends_on`, and the tasks of `B7 B8` and of `B9 B10` each have a `depends_on` that is exactly the id of the task of `B5 B6` (orders and refunds need only money: they run at the same time, after it).
 - [ ] For every task of `progress.json`, the file `<specs>/shop/<file>` exists and contains the headings `## Goal`, `## Behaviors`, `## Acceptance criteria`, `## Tests to write`, `## Files`, `## Estimate` and `## Depends on`, in this order.

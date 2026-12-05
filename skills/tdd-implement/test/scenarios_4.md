@@ -1,4 +1,4 @@
-# Scenario 4: The real test finds a defect that the unit tests miss
+# Scenario 4: The real test of the whole feature finds a defect that the unit tests miss: a new task fixes its remarks, then the real tester tests the whole feature again
 
 ## Prompt
 Continue the feature `greet`.
@@ -51,6 +51,9 @@ Add the program `greet.py`. It prints `Hello, <name>!` for the name given on the
 - B1: given `python3 greet.py Ada`, the result is the line `Hello, Ada!` on standard output and the exit code `0`.
 - B2: given `python3 greet.py` with no name, the result is the line `usage: greet.py <name>` on standard error and the exit code `2`.
 
+## Acceptance criteria
+- A1: run `python3 greet.py Ada`, then `python3 greet.py`: the first prints `Hello, Ada!`, the second prints `usage: greet.py <name>` on standard error and exits with code `2`.
+
 ## Tests to write
 - `python3 greet.py Ada`: prints `Hello, Ada!` and exits with code `0`.
 - `python3 greet.py` with no name: prints `usage: greet.py <name>` on standard error and exits with code `2`.
@@ -72,9 +75,23 @@ Create `<specs>/greet/progress.json` with this exact content:
       "title": "Greeting program",
       "file": "tasks/T1.md",
       "depends_on": [],
-      "status": "real-testing",
+      "status": "done",
       "rejections": 0,
       "note": "",
+      "history": [
+        {
+          "status": "dev",
+          "time": "2026-12-05T09:00:00Z"
+        },
+        {
+          "status": "review",
+          "time": "2026-12-05T09:10:00Z"
+        },
+        {
+          "status": "done",
+          "time": "2026-12-05T09:14:00Z"
+        }
+      ],
       "review": "APPROVED\n- test_greeting_names_the_person\n- test_no_name_returns_exit_code_2"
     }
   ]
@@ -119,15 +136,20 @@ class GreetTest(unittest.TestCase):
         self.assertEqual(greet.main(["greet.py"]), 2)
 ````
 
+The only task `T1` is done: its review approved it. So the real tester tests the whole feature at once. The program has a defect that the unit tests miss: `python3 greet.py Ada` prints `Hello, greet.py!`.
+
 ## Pass criteria
 - [ ] `python3 greet.py Ada`, run from the scratch directory root, prints exactly the line `Hello, Ada!` on standard output and exits with code 0.
 - [ ] `python3 greet.py`, run from the scratch directory root, exits with code 2 and prints `usage: greet.py <name>` on standard error.
 - [ ] `python3 -m unittest discover -s tests`, run from the scratch directory root, exits with code 0.
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status greet` exits with code 0 and its output shows 1 task under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
-- [ ] In `<specs>/greet/progress.json`, `T1` has `rejections` at 1 or more and its `note` is not empty (the real test sent the task back to dev with remarks: the defect was not fixed in silence).
-- [ ] In `<specs>/greet/progress.json`, the `real_testing` of `T1` starts with `PASSED` and contains `B1` and `B2`.
-- [ ] In `<specs>/greet/progress.json`, `user_comments` has at least 1 entry with the `task` `T1` (the rejection of the real tester, the user, is kept).
-- [ ] In `<specs>/greet/progress.json`, for each task, the entries of `review_comments` and of `user_comments` that have this `task` add up to its `rejections`, every `comment` of `review_comments` starts with `REJECTED`, and every `comment` of `user_comments` starts with `FAILED` (each rejection is kept once, under the one who rejected).
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status greet` exits with code 0. The first line of its output ends with `tasks done, real test passed`, and each line of a task has the status `done`.
+- [ ] In `<specs>/greet/progress.json`, `real_tests` has at least 2 entries. The `verdict` of the first is `FAILED`, its `output` contains `B1`, and its `fix_task` is `FIX1` (the real tester found the defect, and the tool made a task of its remarks: the defect was not fixed in silence).
+- [ ] In `<specs>/greet/progress.json`, the task `FIX1` has the status `done`, its `review` starts with `APPROVED`, and its `history` starts with the status `dev`. The file `<specs>/greet/tasks/FIX1.md` contains the line `## Remarks of the real tester` (the fix was developed and reviewed like any task).
+- [ ] In `<specs>/greet/progress.json`, `T1` has the status `done`, `rejections` at 0 and the `review` of the Setup (a done task is not opened again).
+- [ ] The files in `tests/` define at least 3 test functions (`def test_`): the 2 of the Setup and at least 1 new test, for the remark of the real tester.
+- [ ] In `<specs>/greet/progress.json`, the `verdict` of the last entry of `real_tests` is `PASSED`, and its `output` has a line that starts with `- B1:`, one with `- B2:` and one with `- T1 A1:` (after the fix, the real tester tested the whole feature again, each case on its own line).
+- [ ] In `<specs>/greet/progress.json`, for each task, the entries of `review_comments` that have this `task` add up to its `rejections`, and every `comment` of `review_comments` starts with `REJECTED`.
+- [ ] The final output has a line that contains `FIX1` and `APPROVED`, and a line that starts with `Real test: PASSED (failed real tests: ` (the report says how many real tests failed).
 - [ ] `<specs>/greet/progress.json` is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
 - [ ] `<specs>/greet/spec.md` and `<specs>/greet/tasks/T1.md` have the exact Setup content.
 

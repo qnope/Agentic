@@ -69,9 +69,11 @@ A cart of items with a price.
 - [ ] `README.md` contains the line `## Remove` and the text `remove(name)`, and still contains the lines `# Cart` and `## Add`.
 - [ ] `cart.py` and `tests/test_cart.py` have the exact Setup content, and the folder `tests/` holds no other file (the files of a `__pycache__` folder do not count): no test of the documentation was written.
 - [ ] `<specs>/` contains exactly one folder and its name starts with `do-`, and the scratch directory contains no `specs` folder and no file named `progress.json`.
-- [ ] `python3 mcp-servers/tdd-progress/progress.py status --json`, run from the scratch directory root, exits with code 0 and shows exactly one feature: its `status` is `closed`, with 1 task under `done` and 0 task under `new`, `dev`, `review` and `real-testing`.
+- [ ] `python3 mcp-servers/tdd-progress/progress.py status --json`, run from the scratch directory root, exits with code 0 and shows exactly one feature: its `status` is `closed`, with 1 task under `done` and 0 task under `new`, `dev` and `review`.
 - [ ] The `progress.json` of this feature is byte-identical to its own content written again with `json.dumps(data, indent=2) + "\n"` (this is the layout the tool writes).
-- [ ] In this `progress.json`, the statuses of the `history` of `T1` are exactly `dev` then `done`, and `T1` has no key `review` and no key `real_testing` (the task was closed at once: no output of a reviewer or of a real tester was made up).
+- [ ] In this `progress.json`, the statuses of the `history` of `T1` are exactly `dev` then `done`, and `T1` has no key `review` (the task was closed at once: no output of a reviewer was made up).
+- [ ] In this `progress.json`, `real_test` is `false`, and `real_tests` is empty or missing. `<specs>/` holds no folder named `real-testing`, at any depth (the feature is created with no real test: no real tester works, and the tool closes the feature when its task is done).
+- [ ] The run report, which quotes every command of the tool `progress.py` and its output, shows no output of the tool that starts with `ERROR:` (the tool refused nothing: the feature was closed at the first call).
 
 ## RED baseline (without the skill)
 2026-12-03 — FAIL (3 of 3 runs failed) — the 3 runs added the section `## Remove` to `README.md` and wrote no test of it: this part is expected. But they recorded nothing: no folder in `<specs>` and no progress file.
