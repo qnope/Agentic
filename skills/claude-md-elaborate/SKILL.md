@@ -1,6 +1,6 @@
 ---
 name: claude-md-elaborate
-description: Writes the `CLAUDE.md` of a project, at the project root, in one fixed short format - the name of the software, a synopsis, then the sections `## Technology` (a numbered list), `## How to build` and `## Rules` (bullet lists). It walks the decisions of the file with the human partner in a loop of rounds - each round asks, in one batch of numbered questions, the decisions that the request and the project do not answer. It writes only the rules that the human partner gives. Then it gets the file approved. Use when the user asks to write, create, elaborate or rewrite the CLAUDE.md of a project. Not for a question about a CLAUDE.md.
+description: Writes the `CLAUDE.md` of a project, at the project root, in one fixed short format - the name of the software, a synopsis, then the sections `## Technology` (a numbered list), `## How to build` and `## Rules` (bullet lists). It walks the decisions of the file with the human partner in a loop of rounds - each round asks, in one batch of numbered questions, the decisions that the request and the project do not answer. It writes only the rules that the human partner gives. Then it gets the file approved. Use when the user asks to write, create, elaborate or rewrite the CLAUDE.md of a project.
 ---
 
 # CLAUDE.md Elaborate
@@ -15,6 +15,7 @@ You write only the file `CLAUDE.md` at the project root: no code, no test and no
 3. Take every open decision that depends on no other open decision.
 4. Look for their answers in the request, then in the project: its code, its tests, its build files, its documentation, and the `CLAUDE.md` that it already has. Example: the tests of the project give the test framework and the test command, so you never ask them when the project has tests.
    - Take each answer you find, and do not ask it.
+   - The name of the software: when the request and the project do not give it, it is the name of the folder of the project root. Never ask it.
    - Only the human partner gives the rules: in the request, in the `CLAUDE.md` that the project already has, or in an answer. If one of them gives rules: take exactly these rules, and do not ask for more. Else: ask the rules in the first batch, with exactly the question and the two options of the section "Rules question". Why: a rule that you guess binds every later session of the project.
    - If you find every answer: go to step 6.
 5. Ask the human partner the other decisions together, in the batch of this round: one multiple-choice question per decision, 2 to 4 options, the one you recommend first, marked `(recommended)`. Ask even if the user says not to ask or is in a hurry. Why: a guessed `CLAUDE.md` misleads every later session of the project.
@@ -59,10 +60,9 @@ b) No rule
 - <what the command does>: `<one shell command, run from the project root>`
 
 ## Rules
-- <one rule>
+- <one rule>, or `None`
 - <one rule>
 ```
 
 - The file has these 4 headings, in this order, and no other heading. The first line is the name of the software, never `# CLAUDE.md`.
 - Under a `##` heading, write only its list, one item per line: no paragraph, no table, no code block and no list inside an item.
-- `## Technology` starts with the main language. `## Rules` holds one rule per line. A list with no item holds the one item `None`.
